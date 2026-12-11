@@ -26,6 +26,21 @@ L'orchestrateur publie aussi des comptes des fichiers et dossiers intégrés dan
 
 Le démon lancé par `start_autonomous_daemon` est un processus détaché `codex exec` : il continue en arrière-plan et écrit dans `state/<projet>.log`, mais ses sous-agents ne sont pas affichés dans le fil local de l'application. Le serveur refuse le lancement sans `detached_mode=true`; ne passe cette option que si l'utilisateur a explicitement demandé un démon détaché ou un suivi hors interface. Ne lance jamais un démon en parallèle d'une orchestration visible pour le même projet.
 
+## Revue de site avec BrowserOS Neo
+
+Pour les jalons qui ont une interface web, `qa_mini_orchestrator` effectue une revue UI exploratoire dans BrowserOS Neo quand son MCP est disponible. L'agent réutilise une page déjà ouverte à l'URL du projet; sinon, il crée un seul onglet dédié et le garde pour toutes les itérations de correction. La suite Playwright/automatisée reste la validation reproductible.
+
+BrowserOS Neo est une application et un serveur MCP locaux, distincts de `swarm_tools`. Depuis BrowserOS Neo, ouvre la page MCP, connecte Codex puis redémarre le client. Le serveur MCP est configuré dans le profil utilisateur Codex, pas avec un port supposé dans ce dépôt. `codex mcp list` vérifie que l'entrée existe; vérifie aussi que les outils BrowserOS sont réellement exposés dans la session QA :
+
+```bash
+python3 tools/browseros_neo.py status
+python3 tools/browseros_neo.py ensure-running
+```
+
+La seconde commande réutilise l'instance ouverte, ou lance BrowserOS Neo s'il est fermé. Si l'agent n'expose toujours pas les outils BrowserOS après le lancement, reconnecte BrowserOS depuis sa page MCP et redémarre Codex; le QA marque alors la revue comme bloquée/non exécutée et n'en prétend pas le succès. Sur Linux, l'outil repère le lanceur XDG et peut utiliser le mode extraction de l'AppImage si FUSE empêche son démarrage normal. Si aucun lanceur XDG n'existe, définis `BROWSEROS_NEO_APPIMAGE` vers le binaire AppImage avant `ensure-running`. Consulte la [connexion MCP BrowserOS Neo pour Codex](https://www.browseros.com/codex/) et le [serveur MCP BrowserOS Neo](https://www.browseros.com/mcp/).
+
+La revue doit cibler localhost ou staging avec des données et comptes de test. Ne laisse pas l'agent modifier un compte ou un site de production.
+
 ## Créer un projet
 
 Pour un dépôt existant :

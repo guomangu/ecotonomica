@@ -62,6 +62,7 @@ files: dict[str, str] = {
     ".env.example": section_block(r"^### 4\.4\b.*$", "dotenv"),
     "tools/runtime_config.py": section_block(r"^### 4\.5\b.*$", "python"),
     "tools/run_codex.py": section_block(r"^### 4\.6\b.*$", "python"),
+    "tools/browseros_neo.py": section_block(r"^### 4\.9\b.*$", "python"),
     "codex.sh": section_block(r"^### 4\.7\b.*$", "bash"),
     "CULTURE.md": section_block(r"^### 4\.8\b.*$", "markdown"),
     "tools/git_worktree.py": section_block(r"^### 5\.1\b.*$", "python"),
