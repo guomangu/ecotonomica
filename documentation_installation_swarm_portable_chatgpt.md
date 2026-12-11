@@ -1,7 +1,7 @@
 # Spécification Technique : Architecture Multi-Agents Autonome Pilotable par Codex (Zéro Clé API)
 
 > **Directives impératives pour l'agent d'installation :**
-> 1. Ce document décrit l'arborescence portable et sert de source aux fichiers générés par `install.sh`. Dans cette installation, le dossier racine s'appelle `ecotonomica`; adapte uniquement son nom si tu réutilises la structure ailleurs.
+> 1. Ce document décrit l'arborescence du portable et sert de source aux fichiers générés par `install.sh`. Les exemples nomment sa racine `portable-root`; tu peux choisir n'importe quel nom de dossier, comme `ecotonomica` ou `cmscontinue`.
 > 2. **Exigence Zéro Clé API :** N'utilise pas LangGraph ni `OPENAI_API_KEY`. L'architecture repose sur **Codex CLI** authentifié via le compte ChatGPT (`codex login`) et un serveur **MCP** Python isolé dans `.venv`.
 > 3. Installe les dépendances Python uniquement dans `.venv`, sans paquets système globaux, puis exécute l'auto-vérification.
 
@@ -9,7 +9,7 @@
 
 ## 1. Fonctionnement avec Codex et ChatGPT sous Linux
 
-**Compatibilité :** l'application ChatGPT pour Linux inclut Codex en aperçu public sur Fedora 43 et 44; les autres dérivés Fedora, dont Ultramarine, ne figurent pas dans la liste des distributions officiellement prises en charge. Pour le suivi interactif, ouvre le dossier `ecotonomica` dans Codex depuis l'application, puis approuve sa configuration locale. Codex CLI reste disponible sur Linux via `./codex.sh`. Consulte le [guide officiel de l'application Linux](https://learn.chatgpt.com/docs/linux/linux-app) pour la liste actuelle des distributions compatibles.
+**Compatibilité :** l'application ChatGPT pour Linux inclut Codex en aperçu public sur Fedora 43 et 44; les autres dérivés Fedora, dont Ultramarine, ne figurent pas dans la liste des distributions officiellement prises en charge. Pour le suivi interactif, ouvre dans Codex le dossier racine qui contient `AGENTS.md`, `.codex/config.toml` et `tools/swarm_mcp.py`, puis approuve sa configuration locale. Codex CLI reste disponible sur Linux via `./codex.sh`. Consulte le [guide officiel de l'application Linux](https://learn.chatgpt.com/docs/linux/linux-app) pour la liste actuelle des distributions compatibles.
 
 1. **Authentification Native (0 Clé API) :** l'application ChatGPT utilise la session du compte connecté; Codex CLI utilise la session locale établie par `codex login`. Aucune variable `OPENAI_API_KEY` n'est requise.
 2. **Niveau 1 — Orchestrateur Principal (`Codex` + `AGENTS.md`) :**
@@ -21,15 +21,15 @@
 4. **Niveau 3 — 4 Workers Spécialisés Isolés (`.codex/agents/worker_*.toml`) :**
    * `worker_frontend`, `worker_backend`, `worker_db` et `worker_tests`.
    * Chacun travaille exclusivement dans son propre **Git Worktree** (`workspace/.worktrees/<projet>/<worker>`) afin de coder en parallèle sans jamais écraser le travail des autres.
-5. **Développement continu et autonome (`daemon/autonomous_runner.py`) :**
-   * Le développement se poursuit pendant la durée demandée au lancement ou configurée dans `.env`. Si aucune durée n'est définie, le démon continue jusqu'à l'arrêt explicite du système par l'utilisateur. À chaque fin de roadmap, il audite le projet et crée de nouveaux objectifs utiles selon `CULTURE.md`, puis poursuit les cycles avec persistance SQLite (`state/swarm.db`) et la session ChatGPT, sans clé API.
+5. **Développement continu et autonome :**
+   * Depuis l'application ChatGPT/Codex, l'orchestration continue dans le fil local visible, y compris si l'utilisateur donne une durée ou demande de travailler « sans intervention humaine ». Ces formulations ne demandent pas un démon détaché. Les sous-agents lancés depuis ce fil apparaissent dans son activité. Le démon `daemon/autonomous_runner.py` est une option séparée, uniquement sur demande explicite de détachement ou de travail en arrière-plan; le serveur MCP exige alors `detached_mode=true`. Il utilise SQLite (`state/swarm.db`) et la session Codex CLI, sans clé API.
 
 ---
 
 ## 2. Arborescence Cible du Dossier Portable
 
 ```text
-ecotonomica/
+portable-root/
 ├── .env                                    # Profil local du modèle, des agents et de la durée
 ├── .env.example                            # Valeurs de départ copiables
 ├── AGENTS.md                               # Instructions du Superviseur Principal Codex
@@ -88,8 +88,8 @@ codex --version
 ### 3.2 Créer l'arborescence et l'environnement Python isolé
 
 ```bash
-mkdir -p ecotonomica/{.codex/agents,tools,daemon,state,workspace}
-cd ecotonomica
+mkdir -p portable-root/{.codex/agents,tools,daemon,state,workspace}
+cd portable-root
 
 touch tools/__init__.py daemon/__init__.py state/.gitkeep workspace/.gitkeep
 
@@ -118,13 +118,13 @@ pip install -r requirements.txt
 
 ### 4.1 Fichier `AGENTS.md` (Niveau 1 — Orchestrateur Principal)
 
-Crée le fichier `AGENTS.md` à la racine de `ecotonomica/`. Codex le chargera lorsque le dossier sera ouvert et approuvé comme projet.
+Crée le fichier `AGENTS.md` à la racine du dossier portable. Codex le chargera lorsque ce dossier sera ouvert en environnement local et approuvé.
 
 ```markdown
 # Orchestrateur Principal Autonome (`master_orchestrator`)
 
 Tu es l'Architecte Logiciel et **Orchestrateur Principal** de cet espace de travail portable.
-Ce fichier fournit les consignes du projet à Codex CLI et aux fils Codex locaux. Pour gérer des projets avec ce framework, ouvre le dépôt racine `ecotonomica` dans Codex et accepte sa confiance afin de charger `.codex/config.toml`, les agents personnalisés et le serveur MCP local. Chaque projet cible doit être dans `workspace/<projet>` et être lancé depuis un fil Codex local rattaché à cette racine. Dans l'application, crée un fil dédié par projet et garde l'orchestration dans le fil qui montre ses agents. Les agents d'un fil ne s'affichent pas dans un autre fil; il faut basculer vers le fil du projet concerné. Le démon détaché ne crée pas cette activité visible. Les comptes de fichiers et dossiers intégrés sont des rapports textuels; le framework ne fournit pas de tableau de bord persistant pour ces statistiques.
+Ce fichier fournit les consignes du projet à Codex CLI et aux fils Codex locaux. Pour utiliser ce framework, ouvre dans Codex le dossier racine qui contient ce `AGENTS.md`, `.codex/config.toml` et `tools/swarm_mcp.py`, puis approuve sa configuration locale. Chaque projet cible doit être dans `workspace/<projet>` et être lancé depuis un fil Codex local rattaché à cette racine. Dans l'application, crée un fil dédié par projet et garde l'orchestration dans le fil qui montre ses agents. Les agents d'un fil ne s'affichent pas dans un autre fil; il faut basculer vers le fil du projet concerné. Le démon détaché ne crée pas cette activité visible. Les comptes de fichiers et dossiers intégrés sont des rapports textuels; le framework ne fournit pas de tableau de bord persistant pour ces statistiques.
 
 ## Architecture Hiérarchique à 3 Niveaux
 1. **Toi (Niveau 1 — Orchestrateur Principal) :** Tu maintiens la vision globale, la feuille de route (`ROADMAP.md` à la racine du projet cible) et tu délègues chaque jalon au Mini-Orchestrateur QA.
@@ -142,15 +142,16 @@ Tu disposes des outils locaux suivants :
 - `merge_worker_branch(project_name, worker_name)` : Committe et fusionne la branche d'un worker dans la branche principale active du projet, puis synchronise les autres worktrees propres.
 - `update_roadmap_checkpoint(project_name, milestone_title, status, summary)` : Enregistre l'avancement persistant dans `state/swarm.db` et `ROADMAP.md`.
 - `get_swarm_status(project_name)` : Consulte l'état des jalons et du démon autonome.
-- `start_autonomous_daemon(project_name, max_hours?)` : Démarre le démon en arrière-plan. Une durée explicite prime; sinon `SWARM_DURATION_HOURS` dans `.env` est utilisé; si les deux sont vides, il tourne sans échéance jusqu'à son arrêt explicite.
+- `start_autonomous_daemon(project_name, max_hours?, detached_mode?)` : Démarre le démon détaché uniquement avec `detached_mode=true`. Sinon, le serveur refuse de le lancer. Une durée ou une demande d'autonomie ne vaut pas demande de détachement; si le mode détaché a été demandé, une durée explicite prime sur `SWARM_DURATION_HOURS`.
 - `stop_autonomous_daemon(project_name)` : Arrête proprement le démon d'endurance.
 
 ## Protocole d'Exécution Obligatoire
-1. **Initialisation :** Dès que l'utilisateur te demande de développer ou reprendre un projet `<projet>` dans `workspace/`, appelle d'abord `init_project_workspace("<projet>")`, puis lis `workspace/<projet>/CAHIER_DES_CHARGES.md` (s'il existe) et l'arborescence du projet.
+1. **Initialisation et reprise :** Dès que l'utilisateur te demande de développer ou reprendre un projet `<projet>` dans `workspace/`, appelle d'abord `get_swarm_status("<projet>")`. Si un démon détaché est actif et que l'utilisateur veut suivre le travail dans l'application, appelle `stop_autonomous_daemon`, puis rappelle `get_swarm_status` jusqu'à ce que le démon soit indiqué comme arrêté, avant de toucher aux worktrees. Ensuite appelle `init_project_workspace("<projet>")`, puis lis `workspace/<projet>/CAHIER_DES_CHARGES.md` (s'il existe) et l'arborescence du projet.
 2. **Planification :** Établis un plan par jalons clairs (Jalon 1 : Architecture & Base de données, Jalon 2 : API Backend, Jalon 3 : Frontend complet, Jalon 4 : Tests E2E, sécurité et finitions).
 3. **Délégation Hiérarchique :** Délègue un jalon complet à la fois au sous-agent `qa_mini_orchestrator` en lui précisant le nom exact du projet (`<projet>`), les chemins de worktrees des workers et les critères d'acceptation.
 4. **Validation et Enchaînement :** À chaque retour de `qa_mini_orchestrator`, appelle `update_roadmap_checkpoint`, committe le `ROADMAP.md` généré dans le dépôt principal avant la prochaine fusion, vérifie que `git_status_overview` est propre, puis enchaîne immédiatement sur le jalon suivant.
-5. **Démarrage continu :** Depuis l'application ChatGPT/Codex, l'orchestration visible dans le fil courant est le mode par défaut pour tout projet, y compris une demande autonome avec durée. Initialise le workspace, délègue effectivement les jalons au sous-agent `qa_mini_orchestrator` et publie dans ce fil les jalons, les agents actifs, les changements intégrés et les comptes de fichiers et dossiers. N'ouvre pas le dépôt cible comme racine Codex séparée si l'utilisateur attend le workflow Ecotonomica : ses instructions et outils sont chargés depuis la racine `ecotonomica`. Démarre `start_autonomous_daemon` uniquement si l'utilisateur demande explicitement un mode détaché ou sans suivi d'agents dans l'interface; passe `max_hours` seulement si une durée est demandée, sinon laisse `.env` s'appliquer. Ne fais jamais tourner les deux orchestrateurs simultanément sur le même projet. Une demande explicitement limitée à un jalon ou à une tâche ponctuelle reste interactive dans le fil courant.
+5. **Démarrage continu et visibilité :** Depuis l'application ChatGPT/Codex, reste dans le fil local courant et délègue effectivement les jalons à `qa_mini_orchestrator`, qui lance les workers comme sous-agents de ce fil. C'est obligatoire pour toute demande provenant de l'application, même si l'utilisateur demande un développement autonome, une durée de plusieurs heures ou « sans intervention humaine ». Ces formulations ne signifient jamais « démon détaché ». Publie dans ce fil les jalons, les sous-agents actifs/terminés, les changements intégrés et les comptes de fichiers et dossiers. N'ouvre pas un nouveau fil avec le dépôt cible comme racine : utilise le dossier racine contenant ce `AGENTS.md` et cible `workspace/<projet>`. Appelle `start_autonomous_daemon` seulement si l'utilisateur demande explicitement un démon détaché ou un processus en arrière-plan, et passe alors obligatoirement `detached_mode=true`. Si cet argument manque, le serveur refusera le lancement. Ne fais jamais tourner les deux orchestrateurs simultanément sur le même projet. Une demande limitée à un jalon ou une tâche ponctuelle reste dans le fil courant.
+6. **Reprise sans conflit :** Avant toute délégation, vérifie à nouveau avec `get_swarm_status` qu'aucun démon détaché ne tourne pour ce projet. Si l'utilisateur veut explicitement conserver le mode détaché, ne démarre pas d'orchestration visible en parallèle. Ne lance jamais workers et démon simultanément pour le même projet.
 
 ## Gestion autonome des objectifs
 
@@ -159,7 +160,7 @@ Tu disposes des outils locaux suivants :
 3. Le cycle commence par l'audit interne (forces à préserver, défauts, dettes, tests et frictions DX/UX). Pour le benchmark, utilise les liens de `workspace/<projet>/BENCHMARKS.md` s'ils existent, puis ceux de `SWARM_BENCHMARK_REPOSITORIES` dans `.env`; sinon découvre des dépôts publics pertinents avec la recherche web disponible et autorisée dans la session.
 4. Vérifie les licences et compare les idées, jamais des blocs de code à recopier. Évalue l'impact `I`, l'alignement ADN `A` et l'effort `E`; rejette `A < 5` et priorise `S=(I×A)/E`. Écarte les fonctions qui ajoutent du poids sans résoudre un besoin réel.
 5. Ajoute les prochains objectifs utiles à la roadmap avec `update_roadmap_checkpoint`, puis délègue-les à `qa_mini_orchestrator` et poursuis les cycles. Si aucun changement produit n'est justifié, traite une lacune réelle de tests, documentation, sécurité, accessibilité, performance ou maintenabilité et réévalue ensuite; n'invente pas de fonctionnalités pour remplir la roadmap.
-6. La fin de tous les jalons ne met pas fin au mode continu. Le démon s'arrête à l'échéance configurée ou sur `stop_autonomous_daemon` / arrêt système explicite. Sans échéance, il continue jusqu'à cet arrêt.
+6. En mode démon détaché uniquement, la fin de tous les jalons ne met pas fin au mode continu. Le démon s'arrête à l'échéance configurée ou sur `stop_autonomous_daemon` / arrêt système explicite. Sans échéance, il continue jusqu'à cet arrêt.
 
 ## Profil des agents
 
@@ -1325,8 +1326,18 @@ def _start_autonomous_daemon_unlocked(project_name: str, max_hours: float | None
 
 
 @mcp.tool()
-def start_autonomous_daemon(project_name: str, max_hours: float | None = None) -> str:
-    """Start one runner per project; an empty .env duration runs until stopped."""
+def start_autonomous_daemon(
+    project_name: str,
+    max_hours: float | None = None,
+    detached_mode: bool = False,
+) -> str:
+    """Start a detached runner only after an explicit detached-mode request."""
+    if detached_mode is not True:
+        return (
+            "Démon non démarré : le mode détaché doit être demandé explicitement et nécessite "
+            "detached_mode=true. Une demande autonome, une durée ou « sans intervention » "
+            "depuis l'application reste dans le fil visible avec ses sous-agents."
+        )
     validate_project_name(project_name)
     with project_lock(project_name, "daemon"):
         return _start_autonomous_daemon_unlocked(project_name, max_hours)
@@ -1726,7 +1737,7 @@ echo "Pour une session Codex CLI, lance './codex.sh' depuis '$SCRIPT_DIR'."
 
 ## 7. Étape 5 : Auto-Vérification par l'Agent d'Installation
 
-Exécute ces vérifications depuis `ecotonomica/` avant de conclure :
+Exécute ces vérifications depuis la racine du dossier portable avant de conclure :
 
 1. **Compilation syntaxique Python :**
    ```bash
@@ -1772,10 +1783,11 @@ Exécute ces vérifications depuis `ecotonomica/` avant de conclure :
    ./init_project.sh mon-site-web
    ```
    Complète `workspace/mon-site-web/CAHIER_DES_CHARGES.md` s'il existe; pour un dépôt existant sans ce fichier, ajoute le cadrage voulu.
-3. **Ouvrir le portable dans Codex :** dans l'application, sélectionne Codex et l'environnement **Local**, ouvre le dossier `ecotonomica` comme racine et approuve sa configuration pour charger `AGENTS.md`, `.codex/config.toml`, les cinq agents et les outils `swarm_tools`. Pour chaque projet, crée un fil local distinct sous cette même racine. N'ouvre pas le dépôt cible comme racine séparée si tu veux utiliser automatiquement les consignes et outils d'Ecotonomica. Le suivi visible utilise le modèle réglé pour cette session de l'application; le profil `.env` s'applique aux sessions lancées par `./codex.sh` et au démon. Voir les [environnements Codex](https://learn.chatgpt.com/docs/environments/modes).
+3. **Ouvrir le portable dans Codex :** dans l'application, sélectionne Codex et l'environnement **Local**, ouvre le dossier racine qui contient `AGENTS.md`, `.codex/config.toml` et `tools/swarm_mcp.py`, puis approuve sa configuration pour charger les cinq agents et les outils `swarm_tools`. Pour chaque projet, crée un fil local distinct sous cette même racine. N'ouvre pas le dépôt cible comme racine séparée si tu veux charger automatiquement les consignes et outils du portable. Le suivi visible utilise le modèle réglé pour cette session de l'application; le profil `.env` s'applique aux sessions lancées par `./codex.sh` et au démon. Voir les [environnements Codex](https://learn.chatgpt.com/docs/environments/modes).
 4. **Piloter l'orchestrateur :**
+   * **Avant un démarrage ou une reprise :** appelle d'abord `get_swarm_status`. Si un démon détaché est actif et que tu veux suivre le travail dans l'application, appelle `stop_autonomous_daemon`, puis rappelle `get_swarm_status` jusqu'à ce que le démon soit indiqué comme arrêté, avant de toucher aux worktrees. Appelle ensuite `init_project_workspace`, puis vérifie de nouveau l'état avant toute délégation. Ne démarre jamais les workers en parallèle du démon pour le même projet.
    * **Mode standard avec suivi visible :** dans le fil dédié au projet, demande explicitement le travail en local et la délégation au `qa_mini_orchestrator` et ses 4 workers. Ce fil affiche ses sous-agents actifs et terminés; bascule vers un autre fil pour suivre un autre projet.
      > *« Dans ce fil Codex local visible, initialise et développe intégralement le projet `mon-site-web` en déléguant chaque jalon au `qa_mini_orchestrator` et ses 4 workers. N'utilise pas le démon détaché. Publie les agents actifs et les comptes de fichiers et dossiers intégrés. »*
-   * **Mode démon détaché sans suivi des agents dans le fil :** utilise-le uniquement si tu demandes explicitement un travail détaché. Ne démarre pas le démon en parallèle d'une orchestration visible pour le même projet.
+   * **Mode démon détaché sans suivi des agents dans le fil :** utilise-le uniquement si tu demandes explicitement un travail détaché ou en arrière-plan; l'appel MCP doit inclure `detached_mode=true`. Le serveur refuse le lancement si cette option manque. Ne démarre pas le démon en parallèle d'une orchestration visible pour le même projet.
    * À tout moment, demande dans le fil : *« Donne-moi le jalon, les agents actifs, les fichiers et dossiers intégrés, puis l'état Git de `mon-site-web`. »* Les comptes sont transmis dans les rapports du fil, pas dans un tableau de bord statistique séparé.
    * Pour une session Codex CLI, lance `./codex.sh` depuis la racine du portable. Arrête un démon détaché avec `stop_autonomous_daemon`.

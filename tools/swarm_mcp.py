@@ -370,8 +370,18 @@ def _start_autonomous_daemon_unlocked(project_name: str, max_hours: float | None
 
 
 @mcp.tool()
-def start_autonomous_daemon(project_name: str, max_hours: float | None = None) -> str:
-    """Start one runner per project; an empty .env duration runs until stopped."""
+def start_autonomous_daemon(
+    project_name: str,
+    max_hours: float | None = None,
+    detached_mode: bool = False,
+) -> str:
+    """Start a detached runner only after an explicit detached-mode request."""
+    if detached_mode is not True:
+        return (
+            "Démon non démarré : le mode détaché doit être demandé explicitement et nécessite "
+            "detached_mode=true. Une demande autonome, une durée ou « sans intervention » "
+            "depuis l'application reste dans le fil visible avec ses sous-agents."
+        )
     validate_project_name(project_name)
     with project_lock(project_name, "daemon"):
         return _start_autonomous_daemon_unlocked(project_name, max_hours)
