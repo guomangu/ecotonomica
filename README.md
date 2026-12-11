@@ -20,9 +20,11 @@ Le fichier `.env` à la racine est local et ignoré par Git. Il règle le modèl
 
 ## Suivre l'activité dans l'interface
 
-Dans l'application ChatGPT pour Linux, sélectionne Codex et ouvre le dossier local `ecotonomica`. Après avoir approuvé la configuration du projet, demande le développement du projet cible dans ce fil. Tu peux y envoyer tes consignes et questions; les sous-agents lancés depuis ce fil restent visibles dans l'interface Codex. L'orchestrateur peut aussi publier des comptes de fichiers et dossiers intégrés dans ses rapports de progression. Ces comptes sont des rapports de conversation, pas un tableau de bord persistant fourni par le framework.
+Dans l'application ChatGPT pour Linux, sélectionne Codex en mode **Local** et ouvre le dossier local `ecotonomica`. Après avoir approuvé la configuration, utilise ce dossier comme racine Codex pour tous les projets gérés par le framework. Crée un fil local distinct par projet cible (`workspace/<nom>`), puis demande le développement dans ce fil. La délégation doit réellement être lancée depuis le fil pour que l'activité des sous-agents y apparaisse. L'application expose les sous-agents actifs et terminés du fil; bascule vers le fil concerné pour suivre un autre projet. Elle ne reporte pas les agents d'un autre fil dans la conversation courante. Consulte le [guide officiel des sous-agents](https://learn.chatgpt.com/docs/agent-configuration/subagents) et le [guide des environnements Codex](https://learn.chatgpt.com/docs/environments/modes).
 
-Le démon lancé par `start_autonomous_daemon` est un processus détaché `codex exec` : il continue en arrière-plan et écrit dans `state/<projet>.log`, mais ses sous-agents ne sont pas affichés comme une arborescence d'agents dans le fil. Choisis soit le fil Codex visible, soit le démon détaché pour un projet donné; ne les lance pas en parallèle sur le même projet.
+L'orchestrateur publie aussi des comptes des fichiers et dossiers intégrés dans les mises à jour de progression. Ces comptes sont des rapports textuels, pas un tableau de bord persistant fourni par le framework. Le suivi dans le fil local est le comportement par défaut, même pour une demande autonome; le démon détaché n'est démarré que si tu le demandes explicitement.
+
+Le démon lancé par `start_autonomous_daemon` est un processus détaché `codex exec` : il continue en arrière-plan et écrit dans `state/<projet>.log`, mais ses sous-agents ne sont pas affichés dans le fil local de l'application. Ne lance jamais un démon en parallèle d'une orchestration visible pour le même projet.
 
 ## Créer un projet
 
@@ -41,7 +43,7 @@ Pour un nouveau projet, lance simplement :
 
 Cette commande crée le dossier et un cahier des charges modèle. `init_project.sh` initialise Git si nécessaire et crée les quatre worktrees; il ne clone pas de dépôt distant et refuse un checkout principal modifié.
 
-Complète ensuite `workspace/mon-projet/CAHIER_DES_CHARGES.md`. Depuis l'application Codex locale, ouvre un fil sur `ecotonomica` et demande d'initialiser et de développer `mon-projet`; ce fil reste pilotable et affiche les points d'avancement. Si tu veux un démon détaché sans suivi des sous-agents dans l'interface, demande explicitement le mode démon. Le projet doit être approuvé afin que les réglages locaux et le serveur MCP soient chargés.
+Complète ensuite `workspace/mon-projet/CAHIER_DES_CHARGES.md`. Dans l'application, garde `ecotonomica` comme racine Codex, puis crée un fil local nommé par exemple `mon-projet — Développement et suivi`. Demande dans ce fil d'initialiser et de développer `mon-projet`; ce même fil reste pilotable et expose ses propres sous-agents. Pour suivre un autre dépôt, bascule vers son fil dédié sous la même racine `ecotonomica`. N'ouvre pas le dépôt cible comme racine Codex indépendante si tu veux charger automatiquement le workflow du framework. Le projet racine doit être approuvé afin que ses consignes, agents et outils MCP soient chargés.
 
 Chaque projet utilise son propre dépôt Git. Pour un dépôt existant, conserve son remote; pour un nouveau dépôt, configure-en un avec `git -C workspace/mon-projet remote add origin <url>`. Après intégration QA, pousse la branche principale active vers le remote configuré, par exemple `git -C workspace/mon-projet push origin main` si elle s'appelle `main`.
 

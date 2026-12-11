@@ -59,8 +59,10 @@ fi
 echo "Projet '$PROJECT_NAME' prêt dans : $TARGET_DIR"
 if [[ -f "$TARGET_DIR/CAHIER_DES_CHARGES.md" ]]; then
   echo "1. Édite $TARGET_DIR/CAHIER_DES_CHARGES.md"
-  echo "2. Depuis la racine du portable, lance './codex.sh' et demande :"
-  echo "   « Développe le projet $PROJECT_NAME en suivant le cahier des charges. »"
 else
-  echo "Depuis la racine du portable, lance './codex.sh' et demande le développement de $PROJECT_NAME en suivant sa documentation existante."
+  echo "Le projet n'a pas de cahier des charges modèle; lis sa documentation existante avant de le lancer."
 fi
+echo "Pour voir les agents dans l'application, garde '$SCRIPT_DIR' comme racine Codex, crée un fil local dédié à '$PROJECT_NAME' et demande d'y lancer le développement via qa_mini_orchestrator."
+echo "Les agents actifs appartiennent à leur fil; bascule vers le fil d'un autre projet pour suivre son activité."
+echo "Prompt suggéré : « Développe $PROJECT_NAME de façon autonome dans ce fil visible, avec qa_mini_orchestrator et ses 4 workers; n'utilise pas le démon détaché. Donne-moi les jalons, agents actifs et comptes des fichiers/dossiers intégrés. »"
+echo "Pour une session Codex CLI, lance './codex.sh' depuis '$SCRIPT_DIR'."

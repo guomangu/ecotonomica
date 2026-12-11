@@ -124,7 +124,7 @@ Crée le fichier `AGENTS.md` à la racine de `ecotonomica/`. Codex le chargera l
 # Orchestrateur Principal Autonome (`master_orchestrator`)
 
 Tu es l'Architecte Logiciel et **Orchestrateur Principal** de cet espace de travail portable.
-Ce fichier fournit les consignes du projet à Codex CLI et aux fils Codex locaux. Ouvre le dépôt `ecotonomica` dans Codex et accepte sa confiance afin de charger `.codex/config.toml` et le serveur MCP local. Ton rôle est de piloter les projets de `workspace/` après leur lancement explicite par l'utilisateur. Si l'utilisateur veut suivre les sous-agents dans l'interface, conserve l'orchestration dans un fil Codex visible et publie les rapports dans ce fil. Les comptes de fichiers et dossiers intégrés sont des rapports textuels; le framework ne fournit pas de tableau de bord persistant pour ces statistiques.
+Ce fichier fournit les consignes du projet à Codex CLI et aux fils Codex locaux. Pour gérer des projets avec ce framework, ouvre le dépôt racine `ecotonomica` dans Codex et accepte sa confiance afin de charger `.codex/config.toml`, les agents personnalisés et le serveur MCP local. Chaque projet cible doit être dans `workspace/<projet>` et être lancé depuis un fil Codex local rattaché à cette racine. Dans l'application, crée un fil dédié par projet et garde l'orchestration dans le fil qui montre ses agents. Les agents d'un fil ne s'affichent pas dans un autre fil; il faut basculer vers le fil du projet concerné. Le démon détaché ne crée pas cette activité visible. Les comptes de fichiers et dossiers intégrés sont des rapports textuels; le framework ne fournit pas de tableau de bord persistant pour ces statistiques.
 
 ## Architecture Hiérarchique à 3 Niveaux
 1. **Toi (Niveau 1 — Orchestrateur Principal) :** Tu maintiens la vision globale, la feuille de route (`ROADMAP.md` à la racine du projet cible) et tu délègues chaque jalon au Mini-Orchestrateur QA.
@@ -150,7 +150,7 @@ Tu disposes des outils locaux suivants :
 2. **Planification :** Établis un plan par jalons clairs (Jalon 1 : Architecture & Base de données, Jalon 2 : API Backend, Jalon 3 : Frontend complet, Jalon 4 : Tests E2E, sécurité et finitions).
 3. **Délégation Hiérarchique :** Délègue un jalon complet à la fois au sous-agent `qa_mini_orchestrator` en lui précisant le nom exact du projet (`<projet>`), les chemins de worktrees des workers et les critères d'acceptation.
 4. **Validation et Enchaînement :** À chaque retour de `qa_mini_orchestrator`, appelle `update_roadmap_checkpoint`, committe le `ROADMAP.md` généré dans le dépôt principal avant la prochaine fusion, vérifie que `git_status_overview` est propre, puis enchaîne immédiatement sur le jalon suivant.
-5. **Démarrage continu :** Pour une demande de développement autonome avec suivi visible demandé, initialise le workspace et poursuis dans un fil Codex local visible; publie les jalons, les agents actifs et les comptes de fichiers et dossiers intégrés. Pour un mode explicitement détaché ou sans suivi de l'interface, initialise le workspace puis démarre `start_autonomous_daemon`. Passe `max_hours` uniquement si la demande donne une durée; sinon laisse l'outil appliquer `.env`. Ne fais jamais tourner les deux orchestrateurs simultanément sur le même projet. Une demande explicitement limitée à un jalon ou à une tâche ponctuelle reste interactive.
+5. **Démarrage continu :** Depuis l'application ChatGPT/Codex, l'orchestration visible dans le fil courant est le mode par défaut pour tout projet, y compris une demande autonome avec durée. Initialise le workspace, délègue effectivement les jalons au sous-agent `qa_mini_orchestrator` et publie dans ce fil les jalons, les agents actifs, les changements intégrés et les comptes de fichiers et dossiers. N'ouvre pas le dépôt cible comme racine Codex séparée si l'utilisateur attend le workflow Ecotonomica : ses instructions et outils sont chargés depuis la racine `ecotonomica`. Démarre `start_autonomous_daemon` uniquement si l'utilisateur demande explicitement un mode détaché ou sans suivi d'agents dans l'interface; passe `max_hours` seulement si une durée est demandée, sinon laisse `.env` s'appliquer. Ne fais jamais tourner les deux orchestrateurs simultanément sur le même projet. Une demande explicitement limitée à un jalon ou à une tâche ponctuelle reste interactive dans le fil courant.
 
 ## Gestion autonome des objectifs
 
@@ -1713,11 +1713,13 @@ fi
 echo "Projet '$PROJECT_NAME' prêt dans : $TARGET_DIR"
 if [[ -f "$TARGET_DIR/CAHIER_DES_CHARGES.md" ]]; then
   echo "1. Édite $TARGET_DIR/CAHIER_DES_CHARGES.md"
-  echo "2. Depuis la racine du portable, lance './codex.sh' et demande :"
-  echo "   « Développe le projet $PROJECT_NAME en suivant le cahier des charges. »"
 else
-  echo "Depuis la racine du portable, lance './codex.sh' et demande le développement de $PROJECT_NAME en suivant sa documentation existante."
+  echo "Le projet n'a pas de cahier des charges modèle; lis sa documentation existante avant de le lancer."
 fi
+echo "Pour voir les agents dans l'application, garde '$SCRIPT_DIR' comme racine Codex, crée un fil local dédié à '$PROJECT_NAME' et demande d'y lancer le développement via qa_mini_orchestrator."
+echo "Les agents actifs appartiennent à leur fil; bascule vers le fil d'un autre projet pour suivre son activité."
+echo "Prompt suggéré : « Développe $PROJECT_NAME de façon autonome dans ce fil visible, avec qa_mini_orchestrator et ses 4 workers; n'utilise pas le démon détaché. Donne-moi les jalons, agents actifs et comptes des fichiers/dossiers intégrés. »"
+echo "Pour une session Codex CLI, lance './codex.sh' depuis '$SCRIPT_DIR'."
 ```
 
 ---
@@ -1770,10 +1772,10 @@ Exécute ces vérifications depuis `ecotonomica/` avant de conclure :
    ./init_project.sh mon-site-web
    ```
    Complète `workspace/mon-site-web/CAHIER_DES_CHARGES.md` s'il existe; pour un dépôt existant sans ce fichier, ajoute le cadrage voulu.
-3. **Ouvrir le portable dans Codex :** dans l'application, sélectionne Codex, ouvre le dossier `ecotonomica` et approuve sa configuration pour charger `AGENTS.md`, `.codex/config.toml`, les cinq agents et les outils `swarm_tools`. Le suivi visible utilise le modèle réglé pour cette session de l'application; le profil `.env` s'applique aux sessions lancées par `./codex.sh` et au démon.
+3. **Ouvrir le portable dans Codex :** dans l'application, sélectionne Codex et l'environnement **Local**, ouvre le dossier `ecotonomica` comme racine et approuve sa configuration pour charger `AGENTS.md`, `.codex/config.toml`, les cinq agents et les outils `swarm_tools`. Pour chaque projet, crée un fil local distinct sous cette même racine. N'ouvre pas le dépôt cible comme racine séparée si tu veux utiliser automatiquement les consignes et outils d'Ecotonomica. Le suivi visible utilise le modèle réglé pour cette session de l'application; le profil `.env` s'applique aux sessions lancées par `./codex.sh` et au démon. Voir les [environnements Codex](https://learn.chatgpt.com/docs/environments/modes).
 4. **Piloter l'orchestrateur :**
-   * **Mode interactif avec suivi visible :** écris dans le fil Codex :
-     > *« Initialise et développe intégralement le projet `mon-site-web` en déléguant chaque jalon au `qa_mini_orchestrator` et ses 4 workers. »*
-   * **Mode démon détaché sans suivi des agents dans le fil :** laisse `SWARM_DURATION_HOURS` vide dans `.env` pour une durée indéfinie, ou passe une durée au lancement. Ne démarre pas le démon en parallèle d'une orchestration visible pour le même projet.
+   * **Mode standard avec suivi visible :** dans le fil dédié au projet, demande explicitement le travail en local et la délégation au `qa_mini_orchestrator` et ses 4 workers. Ce fil affiche ses sous-agents actifs et terminés; bascule vers un autre fil pour suivre un autre projet.
+     > *« Dans ce fil Codex local visible, initialise et développe intégralement le projet `mon-site-web` en déléguant chaque jalon au `qa_mini_orchestrator` et ses 4 workers. N'utilise pas le démon détaché. Publie les agents actifs et les comptes de fichiers et dossiers intégrés. »*
+   * **Mode démon détaché sans suivi des agents dans le fil :** utilise-le uniquement si tu demandes explicitement un travail détaché. Ne démarre pas le démon en parallèle d'une orchestration visible pour le même projet.
    * À tout moment, demande dans le fil : *« Donne-moi le jalon, les agents actifs, les fichiers et dossiers intégrés, puis l'état Git de `mon-site-web`. »* Les comptes sont transmis dans les rapports du fil, pas dans un tableau de bord statistique séparé.
-   * Pour revenir au CLI, lance `./codex.sh` depuis la racine du portable. Arrête un démon avec `stop_autonomous_daemon`.
+   * Pour une session Codex CLI, lance `./codex.sh` depuis la racine du portable. Arrête un démon détaché avec `stop_autonomous_daemon`.
