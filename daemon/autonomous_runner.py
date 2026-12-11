@@ -191,8 +191,7 @@ def main() -> None:
                     "exec",
                     "--sandbox",
                     "workspace-write",
-                    "--ask-for-approval",
-                    "never",
+                    "--trust",
                     prompt,
                 ],
             )

@@ -1,20 +1,20 @@
 # Spécification Technique : Architecture Multi-Agents Autonome Pilotable par Codex (Zéro Clé API)
 
 > **Directives impératives pour l'agent d'installation :**
-> 1. Ce document est un cahier des charges exécutable complet. Tu dois créer l'intégralité de l'arborescence décrite ci-dessous dans un répertoire autonome et portable nommé `chatgpt-swarm-portable`.
+> 1. Ce document décrit l'arborescence portable et sert de source aux fichiers générés par `install.sh`. Dans cette installation, le dossier racine s'appelle `ecotonomica`; adapte uniquement son nom si tu réutilises la structure ailleurs.
 > 2. **Exigence Zéro Clé API :** N'utilise pas LangGraph ni `OPENAI_API_KEY`. L'architecture repose sur **Codex CLI** authentifié via le compte ChatGPT (`codex login`) et un serveur **MCP** Python isolé dans `.venv`.
 > 3. Installe les dépendances Python uniquement dans `.venv`, sans paquets système globaux, puis exécute l'auto-vérification.
 
 ---
 
-## 1. Fonctionnement avec Codex CLI sous Linux
+## 1. Fonctionnement avec Codex et ChatGPT sous Linux
 
-**Compatibilité :** sur Ultramarine/Fedora Linux, utilise `./codex.sh` depuis la racine de `chatgpt-swarm-portable/`. L’application ChatGPT Desktop officielle n’est pas proposée pour Linux. Approuve le projet Codex pour charger `.codex/config.toml`, `AGENTS.md` et le serveur MCP local.
+**Compatibilité :** l'application ChatGPT pour Linux inclut Codex en aperçu public sur Fedora 43 et 44; les autres dérivés Fedora, dont Ultramarine, ne figurent pas dans la liste des distributions officiellement prises en charge. Pour le suivi interactif, ouvre le dossier `ecotonomica` dans Codex depuis l'application, puis approuve sa configuration locale. Codex CLI reste disponible sur Linux via `./codex.sh`. Consulte le [guide officiel de l'application Linux](https://learn.chatgpt.com/docs/linux/linux-app) pour la liste actuelle des distributions compatibles.
 
-1. **Authentification Native (0 Clé API) :** Codex CLI utilise la session utilisateur connectée au compte ChatGPT (`~/.codex/auth.json`). Aucune variable `OPENAI_API_KEY` n'est requise.
-2. **Niveau 1 — Orchestrateur Principal (`Codex CLI` + `AGENTS.md`) :**
-   * Codex CLI utilise le fichier `AGENTS.md` situé à la racine du dossier portable.
-   * Dès que l'utilisateur demande de développer un projet situé dans `workspace/<nom-du-projet>`, Codex CLI endosse le rôle d'**Orchestrateur Principal**, découpe le cahier des charges en jalons dans `ROADMAP.md` et délègue chaque jalon au Niveau 2.
+1. **Authentification Native (0 Clé API) :** l'application ChatGPT utilise la session du compte connecté; Codex CLI utilise la session locale établie par `codex login`. Aucune variable `OPENAI_API_KEY` n'est requise.
+2. **Niveau 1 — Orchestrateur Principal (`Codex` + `AGENTS.md`) :**
+   * Codex utilise le fichier `AGENTS.md` situé à la racine du dossier portable.
+   * Dès que l'utilisateur demande de développer un projet situé dans `workspace/<nom-du-projet>`, Codex endosse le rôle d'**Orchestrateur Principal**, découpe le cahier des charges en jalons dans `ROADMAP.md` et délègue chaque jalon au Niveau 2.
 3. **Niveau 2 — Mini-Orchestrateur QA & Testeur (`.codex/agents/qa_mini_orchestrator.toml`) :**
    * Sous-agent autonome doté de la capacité de spawner les 4 workers (`max_depth = 2` dans `.codex/config.toml`).
    * Il distribue les tâches aux 4 workers, fusionne leurs branches Git validées via l'outil MCP `merge_worker_branch`, exécute les tests réels et boucle avec les workers tant que le build ou les tests échouent.
@@ -29,7 +29,7 @@
 ## 2. Arborescence Cible du Dossier Portable
 
 ```text
-chatgpt-swarm-portable/
+ecotonomica/
 ├── .env                                    # Profil local du modèle, des agents et de la durée
 ├── .env.example                            # Valeurs de départ copiables
 ├── AGENTS.md                               # Instructions du Superviseur Principal Codex
@@ -88,8 +88,8 @@ codex --version
 ### 3.2 Créer l'arborescence et l'environnement Python isolé
 
 ```bash
-mkdir -p chatgpt-swarm-portable/{.codex/agents,tools,daemon,state,workspace}
-cd chatgpt-swarm-portable
+mkdir -p ecotonomica/{.codex/agents,tools,daemon,state,workspace}
+cd ecotonomica
 
 touch tools/__init__.py daemon/__init__.py state/.gitkeep workspace/.gitkeep
 
@@ -118,13 +118,13 @@ pip install -r requirements.txt
 
 ### 4.1 Fichier `AGENTS.md` (Niveau 1 — Orchestrateur Principal)
 
-Crée le fichier `AGENTS.md` à la racine de `chatgpt-swarm-portable/`. Codex CLI le chargera lorsque le dossier sera ouvert et approuvé comme projet.
+Crée le fichier `AGENTS.md` à la racine de `ecotonomica/`. Codex le chargera lorsque le dossier sera ouvert et approuvé comme projet.
 
 ```markdown
 # Orchestrateur Principal Autonome (`master_orchestrator`)
 
 Tu es l'Architecte Logiciel et **Orchestrateur Principal** de cet espace de travail portable.
-Ce fichier fournit les consignes du projet à Codex CLI. Depuis Linux, lance Codex depuis la racine de ce dossier et accepte la confiance du projet pour charger `.codex/config.toml` et ses serveurs MCP. Ton rôle est de piloter les projets de `workspace/` après leur lancement explicite par l'utilisateur.
+Ce fichier fournit les consignes du projet à Codex CLI et aux fils Codex locaux. Ouvre le dépôt `ecotonomica` dans Codex et accepte sa confiance afin de charger `.codex/config.toml` et le serveur MCP local. Ton rôle est de piloter les projets de `workspace/` après leur lancement explicite par l'utilisateur. Si l'utilisateur veut suivre les sous-agents dans l'interface, conserve l'orchestration dans un fil Codex visible et publie les rapports dans ce fil. Les comptes de fichiers et dossiers intégrés sont des rapports textuels; le framework ne fournit pas de tableau de bord persistant pour ces statistiques.
 
 ## Architecture Hiérarchique à 3 Niveaux
 1. **Toi (Niveau 1 — Orchestrateur Principal) :** Tu maintiens la vision globale, la feuille de route (`ROADMAP.md` à la racine du projet cible) et tu délègues chaque jalon au Mini-Orchestrateur QA.
@@ -139,7 +139,7 @@ Ce fichier fournit les consignes du projet à Codex CLI. Depuis Linux, lance Cod
 Tu disposes des outils locaux suivants :
 - `init_project_workspace(project_name)` : Initialise Git et crée les 4 worktrees isolés pour le projet dans `workspace/<project_name>`.
 - `git_status_overview(project_name)` : Inspecte l'état du dépôt principal et des 4 worktrees.
-- `merge_worker_branch(project_name, worker_name)` : Committe et fusionne la branche d'un worker dans `main` puis synchronise les autres worktrees.
+- `merge_worker_branch(project_name, worker_name)` : Committe et fusionne la branche d'un worker dans la branche principale active du projet, puis synchronise les autres worktrees propres.
 - `update_roadmap_checkpoint(project_name, milestone_title, status, summary)` : Enregistre l'avancement persistant dans `state/swarm.db` et `ROADMAP.md`.
 - `get_swarm_status(project_name)` : Consulte l'état des jalons et du démon autonome.
 - `start_autonomous_daemon(project_name, max_hours?)` : Démarre le démon en arrière-plan. Une durée explicite prime; sinon `SWARM_DURATION_HOURS` dans `.env` est utilisé; si les deux sont vides, il tourne sans échéance jusqu'à son arrêt explicite.
@@ -149,21 +149,21 @@ Tu disposes des outils locaux suivants :
 1. **Initialisation :** Dès que l'utilisateur te demande de développer ou reprendre un projet `<projet>` dans `workspace/`, appelle d'abord `init_project_workspace("<projet>")`, puis lis `workspace/<projet>/CAHIER_DES_CHARGES.md` (s'il existe) et l'arborescence du projet.
 2. **Planification :** Établis un plan par jalons clairs (Jalon 1 : Architecture & Base de données, Jalon 2 : API Backend, Jalon 3 : Frontend complet, Jalon 4 : Tests E2E, sécurité et finitions).
 3. **Délégation Hiérarchique :** Délègue un jalon complet à la fois au sous-agent `qa_mini_orchestrator` en lui précisant le nom exact du projet (`<projet>`), les chemins de worktrees des workers et les critères d'acceptation.
-4. **Validation et Enchaînement :** À chaque retour de `qa_mini_orchestrator`, appelle `update_roadmap_checkpoint`, vérifie que `git_status_overview` est propre, puis enchaîne immédiatement sur le jalon suivant jusqu'à achèvement total du site.
-5. **Démarrage continu :** Pour une demande de lancement ou de développement autonome d'un projet, initialise le workspace puis démarre `start_autonomous_daemon`. Passe `max_hours` uniquement si la demande donne une durée; sinon laisse l'outil appliquer `.env`, où une durée vide signifie sans échéance. Une demande explicitement limitée à un jalon ou à une tâche ponctuelle reste interactive.
+4. **Validation et Enchaînement :** À chaque retour de `qa_mini_orchestrator`, appelle `update_roadmap_checkpoint`, committe le `ROADMAP.md` généré dans le dépôt principal avant la prochaine fusion, vérifie que `git_status_overview` est propre, puis enchaîne immédiatement sur le jalon suivant.
+5. **Démarrage continu :** Pour une demande de développement autonome avec suivi visible demandé, initialise le workspace et poursuis dans un fil Codex local visible; publie les jalons, les agents actifs et les comptes de fichiers et dossiers intégrés. Pour un mode explicitement détaché ou sans suivi de l'interface, initialise le workspace puis démarre `start_autonomous_daemon`. Passe `max_hours` uniquement si la demande donne une durée; sinon laisse l'outil appliquer `.env`. Ne fais jamais tourner les deux orchestrateurs simultanément sur le même projet. Une demande explicitement limitée à un jalon ou à une tâche ponctuelle reste interactive.
 
 ## Gestion autonome des objectifs
 
 1. Traite `workspace/<projet>/CAHIER_DES_CHARGES.md` comme l'objectif et l'ADN du projet. Maintiens dans `ROADMAP.md` un petit backlog priorisé; ne marque un jalon `DONE` qu'après intégration et validations pertinentes.
 2. À chaque démarrage ou reprise, lis la roadmap, le code et l'état Git. S'il n'existe aucun jalon `PENDING` ou `IN_PROGRESS`, ne conclus pas le projet : ouvre un cycle d'amélioration à partir de `CULTURE.md`.
-3. Le cycle commence par l'audit interne (forces à préserver, défauts, dettes, tests et frictions DX/UX). Pour le benchmark, utilise les liens de `workspace/<projet>/BENCHMARKS.md` s'ils existent, puis ceux de `SWARM_BENCHMARK_REPOSITORIES` dans `.env`; sinon découvre des dépôts publics pertinents avec la recherche web configurée.
+3. Le cycle commence par l'audit interne (forces à préserver, défauts, dettes, tests et frictions DX/UX). Pour le benchmark, utilise les liens de `workspace/<projet>/BENCHMARKS.md` s'ils existent, puis ceux de `SWARM_BENCHMARK_REPOSITORIES` dans `.env`; sinon découvre des dépôts publics pertinents avec la recherche web disponible et autorisée dans la session.
 4. Vérifie les licences et compare les idées, jamais des blocs de code à recopier. Évalue l'impact `I`, l'alignement ADN `A` et l'effort `E`; rejette `A < 5` et priorise `S=(I×A)/E`. Écarte les fonctions qui ajoutent du poids sans résoudre un besoin réel.
 5. Ajoute les prochains objectifs utiles à la roadmap avec `update_roadmap_checkpoint`, puis délègue-les à `qa_mini_orchestrator` et poursuis les cycles. Si aucun changement produit n'est justifié, traite une lacune réelle de tests, documentation, sécurité, accessibilité, performance ou maintenabilité et réévalue ensuite; n'invente pas de fonctionnalités pour remplir la roadmap.
 6. La fin de tous les jalons ne met pas fin au mode continu. Le démon s'arrête à l'échéance configurée ou sur `stop_autonomous_daemon` / arrêt système explicite. Sans échéance, il continue jusqu'à cet arrêt.
 
 ## Profil des agents
 
-Lance les sessions interactives via `./codex.sh`. Le profil lu depuis `.env` est appliqué au parent et aux agents enfants par les réglages de session; les fichiers TOML des cinq agents ne fixent pas de modèle différent. Le démon applique le même profil à chaque cycle. Ne choisis pas un autre modèle ou niveau sans demande explicite de l'utilisateur.
+Lance les sessions CLI via `./codex.sh`. Le profil lu depuis `.env` est appliqué au parent et aux agents enfants par les réglages de session; il n'est pas lu par une session lancée directement dans l'application ChatGPT, qui utilise les réglages de cette session. Les fichiers TOML des cinq agents ne fixent pas de modèle différent. Le démon applique le profil `.env` à chaque cycle. Ne choisis pas un autre modèle ou niveau sans demande explicite de l'utilisateur.
 ```
 
 ### 4.2 Fichier `.codex/config.toml`
@@ -184,6 +184,8 @@ max_depth = 2
 [mcp_servers.swarm_tools]
 command = "bash"
 args = ["-c", "exec \"$(pwd)/.venv/bin/python\" \"$(pwd)/tools/swarm_mcp.py\""]
+# Autorise les outils du serveur MCP local swarm_tools pour le travail autonome demandé.
+default_tools_approval_mode = "approve"
 ```
 
 ### 4.3 Fichiers des 5 Sous-Agents dans `.codex/agents/`
@@ -203,6 +205,7 @@ Tu pilotes 4 workers spécialisés travaillant chacun dans leur propre Git workt
 - `worker_tests` -> `workspace/.worktrees/<projet>/worker_tests`
 
 Protocole strict pour chaque jalon reçu :
+0. HYGIÈNE ROADMAP/GIT : `update_roadmap_checkpoint` écrit `ROADMAP.md` directement dans le dépôt principal. Après chaque appel qui modifie ce fichier, committe immédiatement `ROADMAP.md` dans `workspace/<projet>` avant de lancer une fusion; le helper de fusion exige un dépôt principal propre. Détermine la branche principale active avec `git -C workspace/<projet> branch --show-current`, puis avance chaque worktree propre avec `git merge --ff-only <branche-principale-active>` depuis son dossier worker. Ne touche jamais aux worktrees non propres.
 1. ANALYSE : Inspecte `workspace/<projet>/` pour connaître l'état actuel du code.
 2. DÉLÉGATION PARALLÈLE OU SÉQUENTIELLE : Assigne des tâches précises aux workers pertinents en leur indiquant explicitement le chemin exact de leur worktree (`workspace/.worktrees/<projet>/<worker_name>`). Interdis formellement à un worker d'écrire hors de son propre worktree.
 3. INTÉGRATION GIT : Dès qu'un worker a terminé sa tâche, appelle l'outil MCP `merge_worker_branch(project_name="<projet>", worker_name="<worker>")` pour fusionner sa branche dans `workspace/<projet>` et resynchroniser les autres worktrees.
@@ -1580,8 +1583,7 @@ def main() -> None:
                     "exec",
                     "--sandbox",
                     "workspace-write",
-                    "--ask-for-approval",
-                    "never",
+                    "--trust",
                     prompt,
                 ],
             )
@@ -1722,7 +1724,7 @@ fi
 
 ## 7. Étape 5 : Auto-Vérification par l'Agent d'Installation
 
-Exécute ces vérifications depuis `chatgpt-swarm-portable/` avant de conclure :
+Exécute ces vérifications depuis `ecotonomica/` avant de conclure :
 
 1. **Compilation syntaxique Python :**
    ```bash
@@ -1756,19 +1758,22 @@ Exécute ces vérifications depuis `chatgpt-swarm-portable/` avant de conclure :
 
 ---
 
-## 8. Utilisation Quotidienne depuis Codex CLI sur Linux
+## 8. Utilisation Quotidienne avec Codex sur Linux
 
-1. **Connexion unique (sans clé API) :** lance `codex login` une fois dans un terminal pour connecter Codex CLI à ton compte ChatGPT.
-2. **Préparer un projet dans `workspace/` :**
+1. **Connexion (sans clé API) :** connecte-toi à ton compte ChatGPT dans l'application. Pour utiliser le CLI, lance plutôt `codex login` une fois dans un terminal.
+2. **Préparer un projet dans `workspace/` :** pour un dépôt existant, clone-le dans `workspace/mon-site-web` et assure-toi que le checkout principal est propre avant l'initialisation. Pour un nouveau projet, initialise directement le dossier :
    ```bash
+   # Dépôt existant
+   git clone <url-du-depot> workspace/mon-site-web
    ./init_project.sh mon-site-web
-   # Rédige ton cahier des charges dans workspace/mon-site-web/CAHIER_DES_CHARGES.md
+   # ou, pour un nouveau projet :
+   ./init_project.sh mon-site-web
    ```
-3. **Ouvrir le projet :** lance `./codex.sh` depuis la racine `chatgpt-swarm-portable/` et approuve le projet pour charger `AGENTS.md`, `.codex/config.toml`, les 5 agents personnalisés et les outils `swarm_tools`.
-4. **Piloter le Superviseur :**
-   * **Mode interactif supervisé (en direct dans l'interface) :** Écris simplement :
+   Complète `workspace/mon-site-web/CAHIER_DES_CHARGES.md` s'il existe; pour un dépôt existant sans ce fichier, ajoute le cadrage voulu.
+3. **Ouvrir le portable dans Codex :** dans l'application, sélectionne Codex, ouvre le dossier `ecotonomica` et approuve sa configuration pour charger `AGENTS.md`, `.codex/config.toml`, les cinq agents et les outils `swarm_tools`. Le suivi visible utilise le modèle réglé pour cette session de l'application; le profil `.env` s'applique aux sessions lancées par `./codex.sh` et au démon.
+4. **Piloter l'orchestrateur :**
+   * **Mode interactif avec suivi visible :** écris dans le fil Codex :
      > *« Initialise et développe intégralement le projet `mon-site-web` en déléguant chaque jalon au `qa_mini_orchestrator` et ses 4 workers. »*
-   * **Mode continu sans échéance :** laisse `SWARM_DURATION_HOURS` vide dans `.env`, puis demande le développement autonome.
-   * **Mode avec durée définie :** règle `SWARM_DURATION_HOURS=48` ou donne une durée explicite au lancement.
-   * **Arrêt manuel :** demande l'arrêt du démon ou appelle `stop_autonomous_daemon`.
-   * À tout moment, demande dans le chat : *« Donne-moi le statut du swarm et l'état Git de `mon-site-web` »*.
+   * **Mode démon détaché sans suivi des agents dans le fil :** laisse `SWARM_DURATION_HOURS` vide dans `.env` pour une durée indéfinie, ou passe une durée au lancement. Ne démarre pas le démon en parallèle d'une orchestration visible pour le même projet.
+   * À tout moment, demande dans le fil : *« Donne-moi le jalon, les agents actifs, les fichiers et dossiers intégrés, puis l'état Git de `mon-site-web`. »* Les comptes sont transmis dans les rapports du fil, pas dans un tableau de bord statistique séparé.
+   * Pour revenir au CLI, lance `./codex.sh` depuis la racine du portable. Arrête un démon avec `stop_autonomous_daemon`.

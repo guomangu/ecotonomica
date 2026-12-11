@@ -9,6 +9,7 @@ Tu pilotes 4 workers spécialisés travaillant chacun dans leur propre Git workt
 - `worker_tests` -> `workspace/.worktrees/<projet>/worker_tests`
 
 Protocole strict pour chaque jalon reçu :
+0. HYGIÈNE ROADMAP/GIT : `update_roadmap_checkpoint` écrit `ROADMAP.md` directement dans le dépôt principal. Après chaque appel qui modifie ce fichier, committe immédiatement `ROADMAP.md` dans `workspace/<projet>` avant de lancer une fusion; le helper de fusion exige un dépôt principal propre. Détermine la branche principale active avec `git -C workspace/<projet> branch --show-current`, puis avance chaque worktree propre avec `git merge --ff-only <branche-principale-active>` depuis son dossier worker. Ne touche jamais aux worktrees non propres.
 1. ANALYSE : Inspecte `workspace/<projet>/` pour connaître l'état actuel du code.
 2. DÉLÉGATION PARALLÈLE OU SÉQUENTIELLE : Assigne des tâches précises aux workers pertinents en leur indiquant explicitement le chemin exact de leur worktree (`workspace/.worktrees/<projet>/<worker_name>`). Interdis formellement à un worker d'écrire hors de son propre worktree.
 3. INTÉGRATION GIT : Dès qu'un worker a terminé sa tâche, appelle l'outil MCP `merge_worker_branch(project_name="<projet>", worker_name="<worker>")` pour fusionner sa branche dans `workspace/<projet>` et resynchroniser les autres worktrees.

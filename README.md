@@ -14,17 +14,36 @@ Le script crée les fichiers manquants sans écraser ceux qui existent, crée `.
 
 ## Profil dans `.env`
 
-Le fichier `.env` à la racine est local et ignoré par Git. Il règle le modèle (`gpt-6-luna`), le raisonnement (`high`), le nombre d'agents, la profondeur, la recherche web, les pauses et les dépôts de référence. `.env.example` donne les valeurs par défaut. Lance toujours `./codex.sh` pour que le profil s'applique au parent Codex; les agents personnalisés héritent du même modèle et niveau.
+Le fichier `.env` à la racine est local et ignoré par Git. Il règle le modèle (`gpt-6-luna`), le raisonnement (`high`), le nombre d'agents, la profondeur, la recherche web, les pauses et les dépôts de référence. `.env.example` donne les valeurs par défaut. Lance `./codex.sh` pour appliquer ce profil à une session Codex CLI et à ses sous-agents; le démon reprend le même profil. Une session lancée dans l'application ChatGPT utilise les réglages de cette session et ne lit pas le profil `.env` du lanceur.
 
-`SWARM_DURATION_HOURS` vide signifie sans échéance : le démon continue même après avoir terminé les jalons courants. Une valeur comme `48` fixe la durée. Une durée explicite passée au lancement prime sur `.env`. Pour l'arrêter, demande l'arrêt du démon ou utilise `stop_autonomous_daemon`.
+`SWARM_DURATION_HOURS` vide signifie sans échéance pour le démon : il continue même après avoir terminé les jalons courants. Une valeur comme `48` fixe sa durée. Une durée explicite passée au lancement prime sur `.env`. Pour l'arrêter, demande l'arrêt du démon ou utilise `stop_autonomous_daemon`.
+
+## Suivre l'activité dans l'interface
+
+Dans l'application ChatGPT pour Linux, sélectionne Codex et ouvre le dossier local `ecotonomica`. Après avoir approuvé la configuration du projet, demande le développement du projet cible dans ce fil. Tu peux y envoyer tes consignes et questions; les sous-agents lancés depuis ce fil restent visibles dans l'interface Codex. L'orchestrateur peut aussi publier des comptes de fichiers et dossiers intégrés dans ses rapports de progression. Ces comptes sont des rapports de conversation, pas un tableau de bord persistant fourni par le framework.
+
+Le démon lancé par `start_autonomous_daemon` est un processus détaché `codex exec` : il continue en arrière-plan et écrit dans `state/<projet>.log`, mais ses sous-agents ne sont pas affichés comme une arborescence d'agents dans le fil. Choisis soit le fil Codex visible, soit le démon détaché pour un projet donné; ne les lance pas en parallèle sur le même projet.
 
 ## Créer un projet
+
+Pour un dépôt existant :
+
+```bash
+git clone <url-du-depot> workspace/mon-projet
+./init_project.sh mon-projet
+```
+
+Pour un nouveau projet, lance simplement :
 
 ```bash
 ./init_project.sh mon-projet
 ```
 
-Complète ensuite `workspace/mon-projet/CAHIER_DES_CHARGES.md`. Lance `./codex.sh` depuis la racine du portable; demande de développer `mon-projet` de façon autonome pour démarrer la boucle continue. Le projet Codex doit être approuvé afin que les réglages locaux et le serveur MCP soient chargés.
+Cette commande crée le dossier et un cahier des charges modèle. `init_project.sh` initialise Git si nécessaire et crée les quatre worktrees; il ne clone pas de dépôt distant et refuse un checkout principal modifié.
+
+Complète ensuite `workspace/mon-projet/CAHIER_DES_CHARGES.md`. Depuis l'application Codex locale, ouvre un fil sur `ecotonomica` et demande d'initialiser et de développer `mon-projet`; ce fil reste pilotable et affiche les points d'avancement. Si tu veux un démon détaché sans suivi des sous-agents dans l'interface, demande explicitement le mode démon. Le projet doit être approuvé afin que les réglages locaux et le serveur MCP soient chargés.
+
+Chaque projet utilise son propre dépôt Git. Pour un dépôt existant, conserve son remote; pour un nouveau dépôt, configure-en un avec `git -C workspace/mon-projet remote add origin <url>`. Après intégration QA, pousse la branche principale active vers le remote configuré, par exemple `git -C workspace/mon-projet push origin main` si elle s'appelle `main`.
 
 Quand la roadmap n'a plus d'objectif ouvert, le démon consulte `CULTURE.md`, audite le projet, établit un benchmark, priorise les écarts utiles et alimente la roadmap. Le suivi des jalons et exécutions se trouve dans `state/swarm.db`; les journaux sont dans `state/<projet>.log`.
 
@@ -36,4 +55,4 @@ Le dépôt Git du portable ignore tout le contenu de `workspace/` sauf `workspac
 
 ## Compatibilité Linux
 
-Sur Ultramarine/Fedora Linux, cette installation cible Codex CLI et ne télécharge pas d'application ChatGPT Desktop Linux. Le verrouillage des opérations Git et les signaux du démon s'appuient sur les mécanismes POSIX de Linux. Les réglages `.codex/` et les agents personnalisés sont ceux de Codex; le CLI ne charge les réglages propres au projet que lorsque celui-ci est approuvé.
+L'application ChatGPT pour Linux inclut Codex en aperçu public sur Fedora 43 et 44; les autres dérivés Fedora, dont Ultramarine, ne figurent pas dans la liste des distributions officiellement prises en charge. Le portable reste utilisable avec Codex CLI sur Linux. Dans les deux cas, approuve le dépôt pour charger sa configuration locale. Le verrouillage Git et les signaux du démon s'appuient sur les mécanismes POSIX de Linux. Voir le [guide officiel de l'application Linux](https://learn.chatgpt.com/docs/linux/linux-app) pour la compatibilité et l'installation à jour.

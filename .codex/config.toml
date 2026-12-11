@@ -11,3 +11,5 @@ max_depth = 2
 [mcp_servers.swarm_tools]
 command = "bash"
 args = ["-c", "exec \"$(pwd)/.venv/bin/python\" \"$(pwd)/tools/swarm_mcp.py\""]
+# Autorise les outils du serveur MCP local swarm_tools pour le travail autonome demandé.
+default_tools_approval_mode = "approve"
