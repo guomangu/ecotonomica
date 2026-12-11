@@ -1,0 +1,13 @@
+# Exécution autonome dans l'espace de travail sans blocage sur confirmations
+approval_policy = "never"
+sandbox_mode = "workspace-write"
+
+[agents]
+# Jusqu'à 6 threads d'agents actifs simultanément
+max_concurrent_threads_per_session = 6
+# Profondeur 2 : ChatGPT Desktop (0) -> qa_mini_orchestrator (1) -> 4 Workers (2)
+max_depth = 2
+
+[mcp_servers.swarm_tools]
+command = "bash"
+args = ["-c", "exec \"$(pwd)/.venv/bin/python\" \"$(pwd)/tools/swarm_mcp.py\""]
