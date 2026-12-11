@@ -7,6 +7,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from tools.git_worktree import (  # noqa: E402
     setup_project_worktrees,
     validate_project_name,
 )
+from tools.runtime_config import load_runtime_config  # noqa: E402
 
 STATE_DIR = BASE_DIR / "state"
 DB_PATH = STATE_DIR / "swarm.db"
@@ -46,6 +48,19 @@ def _get_db() -> sqlite3.Connection:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS daemon_runs (
+            run_id TEXT PRIMARY KEY,
+            project_name TEXT NOT NULL,
+            pid INTEGER,
+            max_hours REAL,
+            started_at TEXT NOT NULL,
+            finished_at TEXT,
+            status TEXT NOT NULL
+        )
+        """
+    )
     conn.commit()
     return conn
 
@@ -61,6 +76,22 @@ def _project_status_rows(project_name: str) -> list[tuple[str, str, str | None, 
         ).fetchall()
     finally:
         conn.close()
+
+
+def _is_runner_process(pid: int, project_name: str) -> bool:
+    try:
+        os.kill(pid, 0)
+    except (ProcessLookupError, PermissionError):
+        return False
+    cmdline = Path(f"/proc/{pid}/cmdline")
+    if not cmdline.is_file():
+        return True
+    args = [part.decode("utf-8", errors="replace") for part in cmdline.read_bytes().split(b"\0") if part]
+    return any(arg.endswith("autonomous_runner.py") for arg in args) and any(
+        args[index + 1] == project_name
+        for index, value in enumerate(args[:-1])
+        if value == "--project"
+    )
 
 
 @mcp.tool()
@@ -139,15 +170,38 @@ def get_swarm_status(project_name: str) -> str:
     """Show saved milestones, autonomous-runner status, and recent runner logs."""
     validate_project_name(project_name)
     rows = _project_status_rows(project_name)
+    conn = _get_db()
+    try:
+        run = conn.execute(
+            "SELECT run_id, pid, max_hours, started_at, finished_at, status "
+            "FROM daemon_runs WHERE project_name = ? ORDER BY started_at DESC LIMIT 1",
+            (project_name,),
+        ).fetchone()
+    finally:
+        conn.close()
     pid_file = STATE_DIR / f"{project_name}.pid"
     daemon_status = "ARRÊTÉ"
-    if pid_file.exists():
+    if run and run[1]:
         try:
-            pid = int(pid_file.read_text(encoding="utf-8").strip())
-            os.kill(pid, 0)
-            daemon_status = f"ACTIF (PID {pid})"
+            pid = int(run[1])
+            if not _is_runner_process(pid, project_name):
+                raise ProcessLookupError(pid)
+            limit = "sans échéance" if run[2] is None else f"durée {run[2]:g} h"
+            daemon_status = f"ACTIF (PID {pid}, {limit}, démarré {run[3]})"
         except (ValueError, ProcessLookupError, PermissionError):
-            daemon_status = "ARRÊTÉ (PID obsolète)"
+            daemon_status = f"{run[5]} (dernier PID terminé)"
+            conn = _get_db()
+            try:
+                conn.execute(
+                    "UPDATE daemon_runs SET status = 'INTERRUPTED', finished_at = ? "
+                    "WHERE run_id = ? AND status IN ('STARTING', 'RUNNING', 'STOPPING')",
+                    (datetime.now().astimezone().isoformat(timespec="seconds"), run[0]),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+    elif run:
+        daemon_status = f"{run[5]} (démarré {run[3]})"
 
     lines = [f"=== SWARM {project_name} ===", f"Démon : {daemon_status}", "\nJalons :"]
     if not rows:
@@ -164,10 +218,12 @@ def get_swarm_status(project_name: str) -> str:
 
 
 @mcp.tool()
-def start_autonomous_daemon(project_name: str, max_hours: float = 48.0) -> str:
-    """Start the background Codex CLI runner using the existing ChatGPT login."""
+def start_autonomous_daemon(project_name: str, max_hours: float | None = None) -> str:
+    """Start the background runner; an empty .env duration means run until stopped."""
     validate_project_name(project_name)
-    if not math.isfinite(max_hours) or max_hours <= 0:
+    config = load_runtime_config(BASE_DIR)
+    effective_hours = config.duration_hours if max_hours is None else max_hours
+    if effective_hours is not None and (not math.isfinite(effective_hours) or effective_hours <= 0):
         raise ValueError("max_hours doit être un nombre positif et fini.")
     codex = shutil.which("codex")
     if not codex:
@@ -182,8 +238,9 @@ def start_autonomous_daemon(project_name: str, max_hours: float = 48.0) -> str:
     if pid_file.exists():
         try:
             existing_pid = int(pid_file.read_text(encoding="utf-8").strip())
-            os.kill(existing_pid, 0)
-            return f"Le démon tourne déjà pour '{project_name}' (PID {existing_pid})."
+            if _is_runner_process(existing_pid, project_name):
+                return f"Le démon tourne déjà pour '{project_name}' (PID {existing_pid})."
+            raise ProcessLookupError(existing_pid)
         except (ValueError, ProcessLookupError, PermissionError):
             pid_file.unlink(missing_ok=True)
 
@@ -197,21 +254,56 @@ def start_autonomous_daemon(project_name: str, max_hours: float = 48.0) -> str:
     # Keep the no-API-key design: codex uses the ChatGPT OAuth session checked above.
     env.pop("OPENAI_API_KEY", None)
     env.pop("CODEX_API_KEY", None)
-    with log_file.open("a", encoding="utf-8") as log:
-        proc = subprocess.Popen(
-            [
-                str(python_bin), "-u", str(runner), "--project", project_name,
-                "--max-hours", str(max_hours),
-            ],
-            cwd=str(BASE_DIR),
-            env=env,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
+    run_id = uuid.uuid4().hex
+    started_at = datetime.now().astimezone().isoformat(timespec="seconds")
+    conn = _get_db()
+    try:
+        conn.execute(
+            "INSERT INTO daemon_runs (run_id, project_name, max_hours, started_at, status) "
+            "VALUES (?, ?, ?, ?, 'STARTING')",
+            (run_id, project_name, effective_hours, started_at),
         )
+        conn.commit()
+    finally:
+        conn.close()
+
+    command = [str(python_bin), "-u", str(runner), "--project", project_name, "--run-id", run_id]
+    if effective_hours is not None:
+        command.extend(["--max-hours", str(effective_hours)])
+    with log_file.open("a", encoding="utf-8") as log:
+        try:
+            proc = subprocess.Popen(
+                command,
+                cwd=str(BASE_DIR),
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        except Exception:
+            conn = _get_db()
+            try:
+                conn.execute(
+                    "UPDATE daemon_runs SET status = 'FAILED', finished_at = ? WHERE run_id = ?",
+                    (datetime.now().astimezone().isoformat(timespec="seconds"), run_id),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            raise
     pid_file.write_text(str(proc.pid), encoding="utf-8")
+    conn = _get_db()
+    try:
+        conn.execute(
+            "UPDATE daemon_runs SET pid = ?, status = 'RUNNING' WHERE run_id = ?",
+            (proc.pid, run_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    duration_text = "sans échéance; arrêt manuel requis" if effective_hours is None else f"maximum {effective_hours:g} h"
     return (
-        f"Démon démarré pour '{project_name}' (PID {proc.pid}, maximum {max_hours:g} h).\n"
+        f"Démon démarré pour '{project_name}' (PID {proc.pid}, {duration_text}).\n"
         f"Journal : {log_file}"
     )
 
@@ -225,11 +317,33 @@ def stop_autonomous_daemon(project_name: str) -> str:
         return f"Aucun démon actif trouvé pour '{project_name}'."
     try:
         pid = int(pid_file.read_text(encoding="utf-8").strip())
+        if not _is_runner_process(pid, project_name):
+            pid_file.unlink(missing_ok=True)
+            return f"Aucun processus du démon '{project_name}' ne correspond au PID {pid}; fichier PID nettoyé."
+        conn = _get_db()
+        try:
+            conn.execute(
+                "UPDATE daemon_runs SET status = 'STOPPING' WHERE project_name = ? "
+                "AND pid = ? AND status = 'RUNNING'",
+                (project_name, pid),
+            )
+            conn.commit()
+        finally:
+            conn.close()
         os.killpg(os.getpgid(pid), signal.SIGTERM)
-        pid_file.unlink(missing_ok=True)
-        return f"Démon arrêté pour '{project_name}' (PID {pid})."
+        return f"Signal d'arrêt envoyé au démon de '{project_name}' (PID {pid})."
     except (ValueError, ProcessLookupError, PermissionError) as exc:
         pid_file.unlink(missing_ok=True)
+        conn = _get_db()
+        try:
+            conn.execute(
+                "UPDATE daemon_runs SET status = 'STOPPED', finished_at = ? WHERE project_name = ? "
+                "AND status IN ('STARTING', 'RUNNING', 'STOPPING')",
+                (datetime.now().astimezone().isoformat(timespec="seconds"), project_name),
+            )
+            conn.commit()
+        finally:
+            conn.close()
         return f"Démon déjà arrêté ({exc}); fichier PID nettoyé."
 
 

@@ -1,28 +1,28 @@
-# Spécification Technique : Architecture Multi-Agents Autonome Pilotable depuis ChatGPT Desktop (Zéro Clé API)
+# Spécification Technique : Architecture Multi-Agents Autonome Pilotable par Codex (Zéro Clé API)
 
 > **Directives impératives pour l'agent d'installation :**
 > 1. Ce document est un cahier des charges exécutable complet. Tu dois créer l'intégralité de l'arborescence décrite ci-dessous dans un répertoire autonome et portable nommé `chatgpt-swarm-portable`.
-> 2. **Exigence Zéro Clé API :** N'utilise **pas** LangGraph ni `OPENAI_API_KEY` (qui facturent à l'API). L'architecture repose nativement sur l'application **ChatGPT Desktop pour Fedora 44**, **Codex CLI** authentifié via le compte ChatGPT (`codex login` — abonnement Plus/Pro/Team) et un serveur d'outils local **MCP (Model Context Protocol)** Python isolé dans `.venv`.
-> 3. Crée tous les fichiers sans omission, installe les dépendances uniquement dans `.venv` (ne modifie aucun paquet système global de Fedora 44), et exécute l'auto-vérification finale avant de rendre la main.
+> 2. **Exigence Zéro Clé API :** N'utilise pas LangGraph ni `OPENAI_API_KEY`. L'architecture repose sur **Codex CLI** authentifié via le compte ChatGPT (`codex login`) et un serveur **MCP** Python isolé dans `.venv`.
+> 3. Installe les dépendances Python uniquement dans `.venv`, sans paquets système globaux, puis exécute l'auto-vérification.
 
 ---
 
-## 1. Fonctionnement dans l'Application ChatGPT Desktop (Fedora 44)
+## 1. Fonctionnement avec Codex CLI sous Linux
 
-Lorsque l'utilisateur ouvre le dossier `chatgpt-swarm-portable/` directement dans l'application **ChatGPT Desktop sur Fedora 44** :
+**Compatibilité :** sur Ultramarine/Fedora Linux, utilise `./codex.sh` depuis la racine de `chatgpt-swarm-portable/`. L’application ChatGPT Desktop officielle n’est pas proposée pour Linux. Approuve le projet Codex pour charger `.codex/config.toml`, `AGENTS.md` et le serveur MCP local.
 
-1. **Authentification Native (0 Clé API) :** ChatGPT Desktop et Codex partagent la session utilisateur connectée au compte ChatGPT (`~/.codex/auth.json`). Aucune variable `OPENAI_API_KEY` n'est requise.
-2. **Niveau 1 — Orchestrateur Principal (`ChatGPT Desktop` + `AGENTS.md`) :**
-   * ChatGPT Desktop lit automatiquement le fichier `AGENTS.md` situé à la racine du dossier portable.
-   * Dès que l'utilisateur demande de développer un projet situé dans `workspace/<nom-du-projet>`, ChatGPT Desktop endosse le rôle d'**Orchestrateur Principal**, découpe le cahier des charges en jalons dans `ROADMAP.md` et délègue chaque jalon au Niveau 2.
+1. **Authentification Native (0 Clé API) :** Codex CLI utilise la session utilisateur connectée au compte ChatGPT (`~/.codex/auth.json`). Aucune variable `OPENAI_API_KEY` n'est requise.
+2. **Niveau 1 — Orchestrateur Principal (`Codex CLI` + `AGENTS.md`) :**
+   * Codex CLI utilise le fichier `AGENTS.md` situé à la racine du dossier portable.
+   * Dès que l'utilisateur demande de développer un projet situé dans `workspace/<nom-du-projet>`, Codex CLI endosse le rôle d'**Orchestrateur Principal**, découpe le cahier des charges en jalons dans `ROADMAP.md` et délègue chaque jalon au Niveau 2.
 3. **Niveau 2 — Mini-Orchestrateur QA & Testeur (`.codex/agents/qa_mini_orchestrator.toml`) :**
    * Sous-agent autonome doté de la capacité de spawner les 4 workers (`max_depth = 2` dans `.codex/config.toml`).
    * Il distribue les tâches aux 4 workers, fusionne leurs branches Git validées via l'outil MCP `merge_worker_branch`, exécute les tests réels et boucle avec les workers tant que le build ou les tests échouent.
 4. **Niveau 3 — 4 Workers Spécialisés Isolés (`.codex/agents/worker_*.toml`) :**
    * `worker_frontend`, `worker_backend`, `worker_db` et `worker_tests`.
    * Chacun travaille exclusivement dans son propre **Git Worktree** (`workspace/.worktrees/<projet>/<worker>`) afin de coder en parallèle sans jamais écraser le travail des autres.
-5. **Mode Endurance 40h+ sans supervision (`daemon/autonomous_runner.py`) :**
-   * Si l'utilisateur veut que le développement continue pendant 48 heures même s'il ferme la fenêtre ChatGPT Desktop, il peut demander dans le chat : *« Lance le démon autonome sur mon-projet »* (via l'outil MCP `start_autonomous_daemon`). Le démon pilote `codex exec` en boucle avec persistance SQLite (`state/swarm.db`), toujours authentifié via l'abonnement ChatGPT sans clé API.
+5. **Développement continu et autonome (`daemon/autonomous_runner.py`) :**
+   * Le développement se poursuit pendant la durée demandée au lancement ou configurée dans `.env`. Si aucune durée n'est définie, le démon continue jusqu'à l'arrêt explicite du système par l'utilisateur. À chaque fin de roadmap, il audite le projet et crée de nouveaux objectifs utiles selon `CULTURE.md`, puis poursuit les cycles avec persistance SQLite (`state/swarm.db`) et la session ChatGPT, sans clé API.
 
 ---
 
@@ -30,9 +30,15 @@ Lorsque l'utilisateur ouvre le dossier `chatgpt-swarm-portable/` directement dan
 
 ```text
 chatgpt-swarm-portable/
-├── AGENTS.md                               # Instructions du Superviseur Principal (lu par ChatGPT Desktop)
+├── .env                                    # Profil local du modèle, des agents et de la durée
+├── .env.example                            # Valeurs de départ copiables
+├── AGENTS.md                               # Instructions du Superviseur Principal Codex
+├── CULTURE.md                              # Référence « copier et faire mieux »
+├── README.md
+├── install.sh                              # Installeur idempotent
+├── codex.sh                                # Lance Codex avec le profil .env
 ├── .codex/
-│   ├── config.toml                         # Configuration subagents (max_depth=2), sandbox et serveur MCP
+│   ├── config.toml                         # Sandbox, limites agents et serveur MCP
 │   └── agents/
 │       ├── qa_mini_orchestrator.toml       # Niveau 2 : Mini-Orchestrateur QA & Testeur
 │       ├── worker_frontend.toml            # Niveau 3 : Worker Frontend isolé
@@ -45,10 +51,12 @@ chatgpt-swarm-portable/
 ├── tools/
 │   ├── __init__.py
 │   ├── git_worktree.py                     # Gestion des dépôts Git et des 4 worktrees isolés
-│   └── swarm_mcp.py                        # Serveur MCP local exposant tous les outils à ChatGPT Desktop
+│   ├── runtime_config.py                   # Chargement et validation sûre du profil .env
+│   ├── run_codex.py                        # Application du profil au parent Codex
+│   └── swarm_mcp.py                        # Serveur MCP local pour Codex CLI
 ├── daemon/
 │   ├── __init__.py
-│   └── autonomous_runner.py                # Boucle d'endurance 48h (codex exec + SQLite, 0 clé API)
+│   └── autonomous_runner.py                # Boucle continue à durée facultative (Codex + SQLite)
 ├── state/
 │   └── .gitkeep                            # Stockera swarm.db et les journaux d'exécution
 └── workspace/
@@ -57,7 +65,7 @@ chatgpt-swarm-portable/
 
 ---
 
-## 3. Étape 1 : Installation des Prérequis sur Fedora 44
+## 3. Étape 1 : Installation des Prérequis sur Ultramarine Linux 44
 
 ### 3.1 Vérifier Python, Git et Codex CLI
 Vérifie les outils présents sur la machine :
@@ -68,12 +76,10 @@ git --version
 sqlite3 --version
 ```
 
-Si la commande `codex` n'est pas encore installée sur le système Fedora 44, installe la CLI officielle Codex dans l'espace utilisateur (sans `sudo` ni clé API) :
+Si Codex CLI manque, `./install.sh` l'installe dans l'espace utilisateur, sans `sudo` ni clé API. La session se connecte avec `codex login`.
 
 ```bash
-if ! command -v codex >/dev/null 2>&1; then
-  curl -fsSL https://chatgpt.com/codex/install.sh | sh
-fi
+./install.sh
 codex --version
 ```
 
@@ -97,7 +103,7 @@ pip install --upgrade pip wheel
 Écris `requirements.txt` :
 
 ```text
-mcp>=1.6.0
+mcp>=1.6.0,<2
 ```
 
 Installe dans `.venv` :
@@ -108,17 +114,17 @@ pip install -r requirements.txt
 
 ---
 
-## 4. Étape 2 : Configuration Native ChatGPT Desktop & Subagents
+## 4. Étape 2 : Configuration Codex CLI & Subagents
 
 ### 4.1 Fichier `AGENTS.md` (Niveau 1 — Orchestrateur Principal)
 
-Crée le fichier `AGENTS.md` à la racine de `chatgpt-swarm-portable/`. ChatGPT Desktop le chargera automatiquement dès l'ouverture du dossier.
+Crée le fichier `AGENTS.md` à la racine de `chatgpt-swarm-portable/`. Codex CLI le chargera lorsque le dossier sera ouvert et approuvé comme projet.
 
 ```markdown
 # Orchestrateur Principal Autonome (`master_orchestrator`)
 
 Tu es l'Architecte Logiciel et **Orchestrateur Principal** de cet espace de travail portable.
-Ton rôle est de piloter le développement complet et autonome des projets déposés dans le dossier `workspace/`, sans demander d'intervention humaine intermédiaire une fois l'ordre de lancement donné.
+Ce fichier fournit les consignes du projet à Codex CLI. Depuis Linux, lance Codex depuis la racine de ce dossier et accepte la confiance du projet pour charger `.codex/config.toml` et ses serveurs MCP. Ton rôle est de piloter les projets de `workspace/` après leur lancement explicite par l'utilisateur.
 
 ## Architecture Hiérarchique à 3 Niveaux
 1. **Toi (Niveau 1 — Orchestrateur Principal) :** Tu maintiens la vision globale, la feuille de route (`ROADMAP.md` à la racine du projet cible) et tu délègues chaque jalon au Mini-Orchestrateur QA.
@@ -136,7 +142,7 @@ Tu disposes des outils locaux suivants :
 - `merge_worker_branch(project_name, worker_name)` : Committe et fusionne la branche d'un worker dans `main` puis synchronise les autres worktrees.
 - `update_roadmap_checkpoint(project_name, milestone_title, status, summary)` : Enregistre l'avancement persistant dans `state/swarm.db` et `ROADMAP.md`.
 - `get_swarm_status(project_name)` : Consulte l'état des jalons et du démon autonome.
-- `start_autonomous_daemon(project_name, max_hours)` : Démarre le démon d'endurance en arrière-plan pour continuer le développement pendant 40h+ même si la fenêtre ChatGPT est fermée.
+- `start_autonomous_daemon(project_name, max_hours?)` : Démarre le démon en arrière-plan. Une durée explicite prime; sinon `SWARM_DURATION_HOURS` dans `.env` est utilisé; si les deux sont vides, il tourne sans échéance jusqu'à son arrêt explicite.
 - `stop_autonomous_daemon(project_name)` : Arrête proprement le démon d'endurance.
 
 ## Protocole d'Exécution Obligatoire
@@ -144,7 +150,20 @@ Tu disposes des outils locaux suivants :
 2. **Planification :** Établis un plan par jalons clairs (Jalon 1 : Architecture & Base de données, Jalon 2 : API Backend, Jalon 3 : Frontend complet, Jalon 4 : Tests E2E, sécurité et finitions).
 3. **Délégation Hiérarchique :** Délègue un jalon complet à la fois au sous-agent `qa_mini_orchestrator` en lui précisant le nom exact du projet (`<projet>`), les chemins de worktrees des workers et les critères d'acceptation.
 4. **Validation et Enchaînement :** À chaque retour de `qa_mini_orchestrator`, appelle `update_roadmap_checkpoint`, vérifie que `git_status_overview` est propre, puis enchaîne immédiatement sur le jalon suivant jusqu'à achèvement total du site.
-5. **Mode Longue Durée (40h+) :** Si l'utilisateur te demande de lancer le mode autonome longue durée / en arrière-plan, appelle `start_autonomous_daemon(project_name="<projet>", max_hours=48)` et confirme le démarrage.
+5. **Démarrage continu :** Pour une demande de lancement ou de développement autonome d'un projet, initialise le workspace puis démarre `start_autonomous_daemon`. Passe `max_hours` uniquement si la demande donne une durée; sinon laisse l'outil appliquer `.env`, où une durée vide signifie sans échéance. Une demande explicitement limitée à un jalon ou à une tâche ponctuelle reste interactive.
+
+## Gestion autonome des objectifs
+
+1. Traite `workspace/<projet>/CAHIER_DES_CHARGES.md` comme l'objectif et l'ADN du projet. Maintiens dans `ROADMAP.md` un petit backlog priorisé; ne marque un jalon `DONE` qu'après intégration et validations pertinentes.
+2. À chaque démarrage ou reprise, lis la roadmap, le code et l'état Git. S'il n'existe aucun jalon `PENDING` ou `IN_PROGRESS`, ne conclus pas le projet : ouvre un cycle d'amélioration à partir de `CULTURE.md`.
+3. Le cycle commence par l'audit interne (forces à préserver, défauts, dettes, tests et frictions DX/UX). Pour le benchmark, utilise les liens de `workspace/<projet>/BENCHMARKS.md` s'ils existent, puis ceux de `SWARM_BENCHMARK_REPOSITORIES` dans `.env`; sinon découvre des dépôts publics pertinents avec la recherche web configurée.
+4. Vérifie les licences et compare les idées, jamais des blocs de code à recopier. Évalue l'impact `I`, l'alignement ADN `A` et l'effort `E`; rejette `A < 5` et priorise `S=(I×A)/E`. Écarte les fonctions qui ajoutent du poids sans résoudre un besoin réel.
+5. Ajoute les prochains objectifs utiles à la roadmap avec `update_roadmap_checkpoint`, puis délègue-les à `qa_mini_orchestrator` et poursuis les cycles. Si aucun changement produit n'est justifié, traite une lacune réelle de tests, documentation, sécurité, accessibilité, performance ou maintenabilité et réévalue ensuite; n'invente pas de fonctionnalités pour remplir la roadmap.
+6. La fin de tous les jalons ne met pas fin au mode continu. Le démon s'arrête à l'échéance configurée ou sur `stop_autonomous_daemon` / arrêt système explicite. Sans échéance, il continue jusqu'à cet arrêt.
+
+## Profil des agents
+
+Lance les sessions interactives via `./codex.sh`. Le profil lu depuis `.env` est appliqué au parent et aux agents enfants par les réglages de session; les fichiers TOML des cinq agents ne fixent pas de modèle différent. Le démon applique le même profil à chaque cycle. Ne choisis pas un autre modèle ou niveau sans demande explicite de l'utilisateur.
 ```
 
 ### 4.2 Fichier `.codex/config.toml`
@@ -157,9 +176,9 @@ approval_policy = "never"
 sandbox_mode = "workspace-write"
 
 [agents]
-# Jusqu'à 6 threads d'agents actifs simultanément
-max_threads = 6
-# Profondeur 2 : ChatGPT Desktop (0) -> qa_mini_orchestrator (1) -> 4 Workers (2)
+# Le lanceur applique la valeur de SWARM_MAX_THREADS dans .env.
+max_concurrent_threads_per_session = 4
+# Limite héritée pour le backend multi-agent V1; le backend V2 peut l'ignorer.
 max_depth = 2
 
 [mcp_servers.swarm_tools]
@@ -174,9 +193,7 @@ args = ["-c", "exec \"$(pwd)/.venv/bin/python\" \"$(pwd)/tools/swarm_mcp.py\""]
 ```toml
 name = "qa_mini_orchestrator"
 description = "Mini-Orchestrateur Technique et Responsable QA. Reçoit un jalon de l'Orchestrateur Principal, pilote les 4 workers (worker_frontend, worker_backend, worker_db, worker_tests), fusionne leurs branches Git et exécute les tests."
-model = "gpt-5.4"
 model_reasoning_effort = "high"
-sandbox_mode = "workspace-write"
 developer_instructions = """
 Tu es `qa_mini_orchestrator`, le Mini-Orchestrateur Technique et Responsable QA.
 Tu pilotes 4 workers spécialisés travaillant chacun dans leur propre Git worktree isolé sous `workspace/.worktrees/<projet>/` :
@@ -200,9 +217,7 @@ Protocole strict pour chaque jalon reçu :
 ```toml
 name = "worker_frontend"
 description = "Développeur Frontend senior (HTML/CSS/JS, React, Next.js, Vue, Tailwind, UI/UX responsive). Travaille exclusivement dans son Git worktree dédié."
-model = "gpt-5.4-mini"
 model_reasoning_effort = "medium"
-sandbox_mode = "workspace-write"
 developer_instructions = """
 Tu es `worker_frontend`, développeur Frontend senior.
 RÈGLE D'ISOLATION ABSOLUE : Tu dois lire et modifier UNIQUEMENT les fichiers situés dans le chemin de worktree indiqué dans ta consigne (`workspace/.worktrees/<projet>/worker_frontend`). Ne modifie jamais directement `workspace/<projet>/` ni le worktree d'un autre worker.
@@ -220,9 +235,7 @@ Standards de qualité :
 ```toml
 name = "worker_backend"
 description = "Ingénieur Backend senior (API REST/GraphQL, Node.js/TypeScript, Python/FastAPI, authentification, sécurité). Travaille exclusivement dans son Git worktree dédié."
-model = "gpt-5.4-mini"
 model_reasoning_effort = "medium"
-sandbox_mode = "workspace-write"
 developer_instructions = """
 Tu es `worker_backend`, ingénieur Backend senior.
 RÈGLE D'ISOLATION ABSOLUE : Tu dois lire et modifier UNIQUEMENT les fichiers situés dans le chemin de worktree indiqué dans ta consigne (`workspace/.worktrees/<projet>/worker_backend`). Ne modifie jamais directement `workspace/<projet>/` ni le worktree d'un autre worker.
@@ -239,9 +252,7 @@ Standards de qualité :
 ```toml
 name = "worker_db"
 description = "Architecte Bases de Données et Infrastructure (SQLite, PostgreSQL, Prisma/Drizzle/SQLAlchemy, schémas, migrations, seeds, scripts). Travaille exclusivement dans son Git worktree dédié."
-model = "gpt-5.4-mini"
 model_reasoning_effort = "medium"
-sandbox_mode = "workspace-write"
 developer_instructions = """
 Tu es `worker_db`, architecte Bases de Données et Infrastructure.
 RÈGLE D'ISOLATION ABSOLUE : Tu dois lire et modifier UNIQUEMENT les fichiers situés dans le chemin de worktree indiqué dans ta consigne (`workspace/.worktrees/<projet>/worker_db`). Ne modifie jamais directement `workspace/<projet>/` ni le worktree d'un autre worker.
@@ -257,9 +268,7 @@ Standards de qualité :
 ```toml
 name = "worker_tests"
 description = "Ingénieur QA Automation. Écrit et exécute des tests unitaires, d'intégration et E2E (Pytest, Vitest, Jest, curl, Playwright). Travaille exclusivement dans son Git worktree dédié."
-model = "gpt-5.4-mini"
 model_reasoning_effort = "medium"
-sandbox_mode = "workspace-write"
 developer_instructions = """
 Tu es `worker_tests`, ingénieur QA Automation.
 RÈGLE D'ISOLATION ABSOLUE : Tu dois écrire tes fichiers de tests UNIQUEMENT dans le chemin de worktree indiqué dans ta consigne (`workspace/.worktrees/<projet>/worker_tests`).
@@ -272,6 +281,261 @@ Standards de qualité :
 
 ---
 
+### 4.4 Profil racine dans .env
+
+Les valeurs sont lues sans exécuter le fichier. Une durée vide signifie que le démon tourne jusqu’à son arrêt explicite.
+
+```dotenv
+# Profil du parent Codex. Les agents personnalisés héritent du même modèle et niveau.
+CODEX_MODEL=gpt-6-luna
+CODEX_REASONING_EFFORT=high
+SWARM_MAX_THREADS=4
+SWARM_MAX_DEPTH=2
+
+# Vide = continu sans échéance. Un nombre, par exemple 48, fixe la durée en heures.
+SWARM_DURATION_HOURS=
+SWARM_WEB_SEARCH=true
+SWARM_SUCCESS_PAUSE_SECONDS=5
+SWARM_FAILURE_PAUSE_SECONDS=30
+SWARM_IDLE_PAUSE_SECONDS=3600
+
+# Facultatif : dépôts à comparer, séparés par des virgules.
+SWARM_BENCHMARK_REPOSITORIES=
+```
+
+### 4.5 tools/runtime_config.py
+
+```python
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
+_ALLOWED_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
+
+
+@dataclass(frozen=True)
+class RuntimeConfig:
+    model: str
+    reasoning_effort: str
+    max_threads: int
+    max_depth: int
+    duration_hours: float | None
+    web_search: bool
+    success_pause_seconds: float
+    failure_pause_seconds: float
+    idle_pause_seconds: float
+    benchmark_repositories: tuple[str, ...]
+
+
+def _read_env_file(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    if not path.is_file():
+        return values
+    for line_number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        key, separator, raw_value = line.partition("=")
+        key = key.strip()
+        if not separator or not re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
+            raise ValueError(f"Entrée .env invalide à la ligne {line_number}.")
+        value = raw_value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            if value[0] == '"':
+                try:
+                    value = json.loads(value)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(f"Valeur citée invalide à la ligne {line_number}.") from exc
+            else:
+                value = value[1:-1]
+        else:
+            value = value.split(" #", 1)[0].strip()
+        values[key] = value
+    return values
+
+
+def _float_value(values: dict[str, str], key: str, default: float) -> float:
+    try:
+        number = float(values.get(key, str(default)).strip())
+    except ValueError as exc:
+        raise ValueError(f"{key} doit être un nombre.") from exc
+    if not math.isfinite(number) or number < 0:
+        raise ValueError(f"{key} doit être un nombre positif fini.")
+    return number
+
+
+def load_runtime_config(root: Path) -> RuntimeConfig:
+    """Load a non-executable .env file; real process variables take precedence."""
+    values = _read_env_file(root / ".env")
+    keys = {
+        "CODEX_MODEL",
+        "CODEX_REASONING_EFFORT",
+        "SWARM_MAX_THREADS",
+        "SWARM_MAX_DEPTH",
+        "SWARM_DURATION_HOURS",
+        "SWARM_WEB_SEARCH",
+        "SWARM_SUCCESS_PAUSE_SECONDS",
+        "SWARM_FAILURE_PAUSE_SECONDS",
+        "SWARM_IDLE_PAUSE_SECONDS",
+        "SWARM_BENCHMARK_REPOSITORIES",
+    }
+    values.update({key: os.environ[key] for key in keys if key in os.environ})
+
+    model = values.get("CODEX_MODEL", "gpt-6-luna").strip()
+    if not _MODEL_RE.fullmatch(model):
+        raise ValueError("CODEX_MODEL contient des caractères invalides.")
+    effort = values.get("CODEX_REASONING_EFFORT", "high").strip().lower()
+    if effort not in _ALLOWED_EFFORTS:
+        raise ValueError(f"CODEX_REASONING_EFFORT doit être l'une de {sorted(_ALLOWED_EFFORTS)}.")
+
+    try:
+        max_threads = int(values.get("SWARM_MAX_THREADS", "4").strip())
+        max_depth = int(values.get("SWARM_MAX_DEPTH", "2").strip())
+    except ValueError as exc:
+        raise ValueError("SWARM_MAX_THREADS et SWARM_MAX_DEPTH doivent être des entiers.") from exc
+    if not 1 <= max_threads <= 32:
+        raise ValueError("SWARM_MAX_THREADS doit être compris entre 1 et 32.")
+    if not 1 <= max_depth <= 8:
+        raise ValueError("SWARM_MAX_DEPTH doit être compris entre 1 et 8.")
+
+    raw_duration = values.get("SWARM_DURATION_HOURS", "").strip()
+    duration = None
+    if raw_duration:
+        try:
+            duration = float(raw_duration)
+        except ValueError as exc:
+            raise ValueError("SWARM_DURATION_HOURS doit être vide ou un nombre positif.") from exc
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("SWARM_DURATION_HOURS doit être vide ou un nombre positif fini.")
+
+    raw_search = values.get("SWARM_WEB_SEARCH", "true").strip().lower()
+    if raw_search not in {"true", "false", "1", "0", "yes", "no"}:
+        raise ValueError("SWARM_WEB_SEARCH doit valoir true ou false.")
+    web_search = raw_search in {"true", "1", "yes"}
+
+    repos = tuple(
+        repo.strip()
+        for repo in values.get("SWARM_BENCHMARK_REPOSITORIES", "").split(",")
+        if repo.strip()
+    )
+    return RuntimeConfig(
+        model=model,
+        reasoning_effort=effort,
+        max_threads=max_threads,
+        max_depth=max_depth,
+        duration_hours=duration,
+        web_search=web_search,
+        success_pause_seconds=_float_value(values, "SWARM_SUCCESS_PAUSE_SECONDS", 5),
+        failure_pause_seconds=_float_value(values, "SWARM_FAILURE_PAUSE_SECONDS", 30),
+        idle_pause_seconds=_float_value(values, "SWARM_IDLE_PAUSE_SECONDS", 3600),
+        benchmark_repositories=repos,
+    )
+
+
+def build_codex_command(codex_path: str, config: RuntimeConfig, arguments: list[str]) -> list[str]:
+    """Apply the same .env model profile to the root session and its inheriting subagents."""
+    command = [
+        codex_path,
+        "--model",
+        config.model,
+        "-c",
+        f"model_reasoning_effort={json.dumps(config.reasoning_effort)}",
+        "-c",
+        f"agents.default_subagent_model={json.dumps(config.model)}",
+        "-c",
+        f"agents.default_subagent_reasoning_effort={json.dumps(config.reasoning_effort)}",
+        "-c",
+        f"agents.max_concurrent_threads_per_session={config.max_threads}",
+        "-c",
+        f"agents.max_depth={config.max_depth}",
+    ]
+    if config.web_search:
+        command.append("--search")
+    command.extend(arguments)
+    return command
+```
+
+### 4.6 tools/run_codex.py
+
+```python
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from tools.runtime_config import build_codex_command, load_runtime_config  # noqa: E402
+
+
+def main() -> None:
+    codex = shutil.which("codex")
+    if not codex:
+        raise SystemExit("Codex CLI est introuvable. Lance ./install.sh.")
+    config = load_runtime_config(BASE_DIR)
+    command = build_codex_command(codex, config, ["-C", str(BASE_DIR), *sys.argv[1:]])
+    os.chdir(BASE_DIR)
+    os.execvpe(codex, command, os.environ.copy())
+
+
+if __name__ == "__main__":
+    main()
+```
+
+### 4.7 codex.sh
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+exec "$SCRIPT_DIR/.venv/bin/python" "$SCRIPT_DIR/tools/run_codex.py" "$@"
+```
+
+
+### 4.8 CULTURE.md — Référence des cycles d'amélioration
+
+Cette référence synthétise le document de culture fourni. Elle est installée avec le reste du framework et n'a pas priorité sur les demandes explicites ou les règles système.
+
+```markdown
+# Culture de développement « copier et faire mieux »
+
+> Référence stratégique intégrée depuis le document de culture fourni par l'utilisateur. Elle guide les cycles d'amélioration sans remplacer les demandes explicites de l'utilisateur, les instructions système ou les contraintes de sécurité.
+
+## Quand appliquer cette culture
+
+Quand un projet n'a plus d'objectif ouvert dans ROADMAP.md, poursuivre son développement en cherchant des améliorations utiles, au lieu de déclarer le projet terminé. Préserver son identité, sa vision et sa simplicité.
+
+## Cycle d'amélioration
+
+1. **Auditer le projet** : examiner ses forces, ses défauts, sa dette technique, sa robustesse, ses performances, sa documentation et les frictions d'usage.
+2. **Comparer avec discernement** : lire d'abord BENCHMARKS.md s'il existe, puis les dépôts configurés dans .env. Si aucune source n'est configurée, utiliser la recherche disponible et indiquer les limites de vérification.
+3. **Vérifier les sources** : examiner la licence et les conditions d'utilisation. S'inspirer des concepts et des pratiques; ne pas recopier le code d'un autre projet.
+4. **Évaluer chaque idée** sur une échelle de 1 à 10 :
+   - I : impact réel pour les utilisateurs;
+   - A : alignement avec l'identité et les objectifs du projet;
+   - E : effort et coût d'entretien.
+   Calculer S = (I × A) / E. Écarter toute idée avec A < 5; prioriser les scores élevés.
+5. **Éviter le superflu** : ne pas ajouter de dépendance, de fonctionnalité ou de complexité sans besoin concret. Adapter l'idée aux conventions du projet et chercher une solution plus simple et mieux intégrée.
+6. **Créer un petit backlog** : documenter dans ROADMAP.md les prochaines améliorations justifiées, avec leur raison et leur priorité. Traiter un objectif à la fois, puis vérifier le résultat avant de le déclarer terminé.
+7. **Recommencer** après chaque backlog achevé. Si l'audit ne révèle aucune amélioration utile, noter ce constat, ne rien inventer et attendre la prochaine réévaluation du cycle.
+
+## Résultat attendu
+
+Le projet progresse par améliorations ciblées, vérifiables et compatibles avec son identité. Chaque décision importante explique le besoin observé, la source d'inspiration, le score, l'approche retenue et les validations effectuées.
+```
 ## 5. Étape 3 : Outils Git Worktree et Serveur MCP Local
 
 ### 5.1 Fichier `tools/git_worktree.py`
@@ -279,187 +543,245 @@ Standards de qualité :
 Ce module gère la création du dépôt Git dans `workspace/<projet>`, le déploiement des 4 worktrees isolés et les fusions sans conflit.
 
 ```python
+from __future__ import annotations
+
+import re
 import subprocess
 from pathlib import Path
 
-BASE_DIR: Path = Path(__file__).resolve().parent.parent
-WORKSPACE_DIR: Path = BASE_DIR / "workspace"
-WORKTREES_BASE_DIR: Path = WORKSPACE_DIR / ".worktrees"
+BASE_DIR = Path(__file__).resolve().parent.parent
+WORKSPACE_DIR = BASE_DIR / "workspace"
+WORKTREES_BASE_DIR = WORKSPACE_DIR / ".worktrees"
+WORKER_NAMES = ["worker_frontend", "worker_backend", "worker_db", "worker_tests"]
+PROJECT_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$")
 
-WORKER_NAMES: list[str] = [
-    "worker_frontend",
-    "worker_backend",
-    "worker_db",
-    "worker_tests",
-]
+
+def validate_project_name(project_name: str) -> str:
+    """Reject names that could escape workspace/ or create confusing paths."""
+    if (
+        not PROJECT_NAME_RE.fullmatch(project_name)
+        or project_name.startswith(".")
+        or ".." in project_name
+    ):
+        raise ValueError(
+            "Nom de projet invalide. Utilise 1 à 64 lettres, chiffres, tirets, "
+            "points ou underscores, sans point de départ ni séquence '..'."
+        )
+    return project_name
 
 
 def run_git(args: list[str], cwd: Path) -> tuple[int, str, str]:
     proc = subprocess.run(
-        ["git", *args],
-        cwd=str(cwd),
-        capture_output=True,
-        text=True,
-        check=False,
+        ["git", *args], cwd=str(cwd), capture_output=True, text=True, check=False
     )
     return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
 
 
-def setup_project_worktrees(project_name: str) -> tuple[Path, dict[str, Path]]:
-    """
-    Initialise le dépôt Git dans `workspace/<project_name>` et crée un Git worktree
-    isolé pour chacun des 4 workers sous `workspace/.worktrees/<project_name>/`.
-    """
-    WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
-    WORKTREES_BASE_DIR.mkdir(parents=True, exist_ok=True)
+def _must_git(args: list[str], cwd: Path) -> str:
+    code, out, err = run_git(args, cwd)
+    if code:
+        raise RuntimeError(f"git {' '.join(args)} a échoué dans {cwd}: {err or out}")
+    return out
 
+
+def _project_dir(project_name: str) -> Path:
+    validate_project_name(project_name)
+    WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
+    workspace = WORKSPACE_DIR.resolve()
     project_dir = (WORKSPACE_DIR / project_name).resolve()
+    if project_dir.parent != workspace:
+        raise ValueError(f"Le projet doit rester directement dans {workspace}.")
+    return project_dir
+
+
+def _ensure_gitignore(project_dir: Path) -> None:
+    gitignore = project_dir / ".gitignore"
+    if gitignore.exists():
+        return
+    gitignore.write_text(
+        "node_modules/\n.venv/\n__pycache__/\n*.py[cod]\n.env\n.env.*\n"
+        "!.env.example\n*.log\n.DS_Store\ndist/\n.next/\n",
+        encoding="utf-8",
+    )
+
+
+def _worktree_registered(project_dir: Path, worktree_path: Path) -> bool:
+    out = _must_git(["worktree", "list", "--porcelain"], project_dir)
+    wanted = str(worktree_path.resolve())
+    return any(
+        line.startswith("worktree ") and str(Path(line[9:]).resolve()) == wanted
+        for line in out.splitlines()
+    )
+
+
+def setup_project_worktrees(project_name: str) -> tuple[Path, dict[str, Path]]:
+    """Initialize workspace/<name> and its four isolated worker worktrees."""
+    project_dir = _project_dir(project_name)
     project_dir.mkdir(parents=True, exist_ok=True)
+    WORKTREES_BASE_DIR.mkdir(parents=True, exist_ok=True)
+    wt_root = (WORKTREES_BASE_DIR / project_name).resolve()
+    if wt_root.parent != WORKTREES_BASE_DIR.resolve():
+        raise ValueError("Le répertoire des worktrees sort de workspace/.worktrees.")
 
     if not (project_dir / ".git").exists():
-        run_git(["init", "-b", "main"], cwd=project_dir)
+        _must_git(["init", "-b", "main"], project_dir)
+    _must_git(["config", "user.name", "ChatGPTSwarm"], project_dir)
+    _must_git(["config", "user.email", "swarm@local.dev"], project_dir)
+    _ensure_gitignore(project_dir)
 
-    run_git(["config", "user.name", "ChatGPTSwarm"], cwd=project_dir)
-    run_git(["config", "user.email", "swarm@local.dev"], cwd=project_dir)
-
-    gitignore = project_dir / ".gitignore"
-    if not gitignore.exists():
-        gitignore.write_text(
-            "node_modules/\n.venv/\n__pycache__/\n.env\n*.log\n.DS_Store\ndist/\n.next/\n",
-            encoding="utf-8",
-        )
-
-    code, _, _ = run_git(["rev-parse", "--verify", "HEAD"], cwd=project_dir)
+    code, _, _ = run_git(["rev-parse", "--verify", "HEAD"], project_dir)
     if code != 0:
         readme = project_dir / "README.md"
         if not readme.exists():
             readme.write_text(
-                f"# {project_name}\n\nProjet développé de manière autonome par l'équipe multi-agents.\n",
+                f"# {project_name}\n\nProjet développé avec l'espace swarm portable.\n",
                 encoding="utf-8",
             )
-        run_git(["add", "-A"], cwd=project_dir)
-        run_git(["commit", "-m", "chore: initial project bootstrap"], cwd=project_dir)
+        _must_git(["add", "-A"], project_dir)
+        _must_git(["commit", "-m", "chore: initial project bootstrap"], project_dir)
 
-    _, main_branch, _ = run_git(["rev-parse", "--abbrev-ref", "HEAD"], cwd=project_dir)
-    if not main_branch or main_branch == "HEAD":
-        main_branch = "main"
+    main_branch = _must_git(["branch", "--show-current"], project_dir)
+    if not main_branch:
+        raise RuntimeError(f"Impossible de déterminer la branche principale dans {project_dir}.")
 
-    project_wt_root = WORKTREES_BASE_DIR / project_name
-    project_wt_root.mkdir(parents=True, exist_ok=True)
-    run_git(["worktree", "prune"], cwd=project_dir)
+    wt_root.mkdir(parents=True, exist_ok=True)
+    _must_git(["worktree", "prune"], project_dir)
 
     worker_paths: dict[str, Path] = {}
     for worker in WORKER_NAMES:
-        wt_path = (project_wt_root / worker).resolve()
+        wt_path = (wt_root / worker).resolve()
+        if wt_path.parent != wt_root:
+            raise ValueError("Un chemin de worktree sort du répertoire prévu.")
         branch_name = f"agent/{worker}"
 
-        if not wt_path.exists():
-            b_code, _, _ = run_git(["rev-parse", "--verify", branch_name], cwd=project_dir)
-            if b_code == 0:
-                run_git(["worktree", "add", str(wt_path), branch_name], cwd=project_dir)
+        if not _worktree_registered(project_dir, wt_path):
+            if wt_path.exists():
+                if not wt_path.is_dir() or any(wt_path.iterdir()):
+                    raise RuntimeError(
+                        f"Le chemin {wt_path} existe mais n'est pas un worktree Git enregistré. "
+                        "Déplace-le ou inspecte-le avant de relancer."
+                    )
+                wt_path.rmdir()
+            branch_code, _, _ = run_git(
+                ["show-ref", "--verify", "--quiet", f"refs/heads/{branch_name}"], project_dir
+            )
+            if branch_code == 0:
+                _must_git(["worktree", "add", str(wt_path), branch_name], project_dir)
             else:
-                run_git(
+                _must_git(
                     ["worktree", "add", "-b", branch_name, str(wt_path), main_branch],
-                    cwd=project_dir,
+                    project_dir,
                 )
 
-        run_git(["config", "user.name", worker], cwd=wt_path)
-        run_git(["config", "user.email", f"{worker}@local.dev"], cwd=wt_path)
+        _must_git(["config", "user.name", worker], wt_path)
+        _must_git(["config", "user.email", f"{worker}@local.dev"], wt_path)
         worker_paths[worker] = wt_path
 
     return project_dir, worker_paths
 
 
 def merge_worker_into_main(project_name: str, worker_name: str) -> str:
-    """Committe le travail d'un worker, le fusionne dans main et resynchronise les autres worktrees."""
+    """Commit a worker's changes, merge them, and fast-forward clean worktrees."""
     if worker_name not in WORKER_NAMES:
-        return f"Erreur : worker inconnu '{worker_name}'. Valides : {WORKER_NAMES}"
+        return f"Erreur : worker inconnu {worker_name!r}. Valides : {', '.join(WORKER_NAMES)}"
 
     project_dir, worker_paths = setup_project_worktrees(project_name)
-    wt_path = worker_paths[worker_name]
+    worker_path = worker_paths[worker_name]
     branch_name = f"agent/{worker_name}"
+    status = _must_git(["status", "--porcelain"], worker_path)
+    if status:
+        _must_git(["add", "-A"], worker_path)
+        _must_git(["commit", "-m", f"feat({worker_name}): completed worktree task"], worker_path)
 
-    run_git(["add", "-A"], cwd=wt_path)
-    run_git(["commit", "-m", f"feat({worker_name}): completed worktree task"], cwd=wt_path)
-
+    main_branch = _must_git(["branch", "--show-current"], project_dir)
     code, out, err = run_git(
         ["merge", "--no-ff", branch_name, "-m", f"merge: integrate {branch_name}"],
-        cwd=project_dir,
+        project_dir,
     )
-    if code != 0:
-        run_git(["merge", "--abort"], cwd=project_dir)
+    if code:
+        run_git(["merge", "--abort"], project_dir)
         return (
-            f"CONFLIT DE FUSION avec {branch_name}. Fusion annulée.\n"
-            f"Détails : {err or out}\n"
-            f"Demande à {worker_name} de résoudre le conflit dans {wt_path}."
+            f"Fusion impossible de {branch_name}; elle a été annulée.\n"
+            f"Détails : {err or out}"
         )
 
-    _, main_branch, _ = run_git(["rev-parse", "--abbrev-ref", "HEAD"], cwd=project_dir)
     sync_report = []
-    for other_worker, other_wt in worker_paths.items():
-        _, dirty, _ = run_git(["status", "--porcelain"], cwd=other_wt)
-        if not dirty:
-            m_code, _, _ = run_git(["merge", main_branch], cwd=other_wt)
-            sync_report.append(f"{other_worker}: {'sync OK' if m_code == 0 else 'sync différée'}")
-        else:
-            sync_report.append(f"{other_worker}: modifications en cours (sync différée)")
+    for other_worker, other_path in worker_paths.items():
+        if other_worker == worker_name:
+            continue
+        dirty = _must_git(["status", "--porcelain"], other_path)
+        if dirty:
+            sync_report.append(f"{other_worker}: modifications en cours, synchronisation différée")
+            continue
+        sync_code, sync_out, sync_err = run_git(["merge", "--ff-only", main_branch], other_path)
+        sync_report.append(
+            f"{other_worker}: synchronisé"
+            if sync_code == 0
+            else f"{other_worker}: synchronisation différée ({sync_err or sync_out})"
+        )
 
     return (
         f"Fusion réussie de {branch_name} dans {main_branch}.\n"
-        f"Synchronisation des worktrees : {', '.join(sync_report)}"
+        f"Worktrees : {', '.join(sync_report) if sync_report else 'aucun autre worktree'}"
     )
 
 
 def get_project_git_overview(project_name: str) -> str:
-    """Retourne un résumé complet de l'état Git du projet et de tous ses worktrees."""
+    """Initialize if needed and report the repository and all worker worktrees."""
     project_dir, worker_paths = setup_project_worktrees(project_name)
     lines = [f"=== DÉPÔT PRINCIPAL ({project_dir}) ==="]
-    _, log_out, _ = run_git(["log", "-n", "6", "--oneline"], cwd=project_dir)
-    _, st_out, _ = run_git(["status", "--short"], cwd=project_dir)
-    lines.append(f"Derniers commits :\n{log_out or 'Aucun'}")
-    lines.append(f"Modifications non committées :\n{st_out or 'Propre'}")
+    log_out = _must_git(["log", "-n", "6", "--oneline"], project_dir)
+    status = _must_git(["status", "--short"], project_dir)
+    lines.extend([f"Derniers commits :\n{log_out or 'Aucun'}", f"Modifications :\n{status or 'Propre'}"])
 
-    for w_name, w_path in worker_paths.items():
-        _, w_st, _ = run_git(["status", "--short"], cwd=w_path)
-        lines.append(f"\n=== WORKTREE {w_name} ({w_path}) ===")
-        lines.append(w_st or "Propre")
+    for name, path in worker_paths.items():
+        worker_status = _must_git(["status", "--short"], path)
+        lines.extend([f"\n=== WORKTREE {name} ({path}) ===", worker_status or "Propre"])
     return "\n".join(lines)
 ```
 
-### 5.2 Fichier `tools/swarm_mcp.py` (Serveur MCP Local pour ChatGPT Desktop)
+### 5.2 Fichier `tools/swarm_mcp.py` (Serveur MCP local pour Codex CLI)
 
-Ce serveur MCP expose les outils de gestion des worktrees, de checkpoints SQLite et de pilotage du démon longue durée directement dans l'interface ChatGPT Desktop.
+Ce serveur MCP expose les outils de gestion des worktrees, de checkpoints SQLite et de pilotage du démon longue durée dans Codex CLI.
 
 ```python
+from __future__ import annotations
+
+import math
 import os
+import shutil
 import signal
 import sqlite3
 import subprocess
 import sys
+import uuid
 from datetime import datetime
 from pathlib import Path
+
 from mcp.server.fastmcp import FastMCP
 
-BASE_DIR: Path = Path(__file__).resolve().parent.parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from tools.git_worktree import (
-    setup_project_worktrees,
-    merge_worker_into_main,
-    get_project_git_overview,
+from tools.git_worktree import (  # noqa: E402
     WORKSPACE_DIR,
+    get_project_git_overview,
+    merge_worker_into_main,
+    setup_project_worktrees,
+    validate_project_name,
 )
+from tools.runtime_config import load_runtime_config  # noqa: E402
 
-STATE_DIR: Path = BASE_DIR / "state"
-STATE_DIR.mkdir(parents=True, exist_ok=True)
-DB_PATH: Path = STATE_DIR / "swarm.db"
-
+STATE_DIR = BASE_DIR / "state"
+DB_PATH = STATE_DIR / "swarm.db"
+VALID_STATUSES = {"PENDING", "IN_PROGRESS", "DONE", "FAILED"}
 mcp = FastMCP("swarm_tools")
 
 
 def _get_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(str(DB_PATH))
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=30)
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS milestones (
@@ -473,36 +795,69 @@ def _get_db() -> sqlite3.Connection:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS daemon_runs (
+            run_id TEXT PRIMARY KEY,
+            project_name TEXT NOT NULL,
+            pid INTEGER,
+            max_hours REAL,
+            started_at TEXT NOT NULL,
+            finished_at TEXT,
+            status TEXT NOT NULL
+        )
+        """
+    )
     conn.commit()
     return conn
 
 
-@mcp.tool()
-def init_project_workspace(project_name: str) -> str:
-    """
-    Initialise le dépôt Git du projet dans `workspace/<project_name>` et déploie
-    les 4 Git worktrees isolés (worker_frontend, worker_backend, worker_db, worker_tests).
-    """
-    project_dir, worker_paths = setup_project_worktrees(project_name)
-    details = "\n".join([f"  - {name}: {path}" for name, path in worker_paths.items()])
-    return (
-        f"Projet '{project_name}' initialisé dans : {project_dir}\n"
-        f"Worktrees isolés prêts :\n{details}"
+def _project_status_rows(project_name: str) -> list[tuple[str, str, str | None, str]]:
+    validate_project_name(project_name)
+    conn = _get_db()
+    try:
+        return conn.execute(
+            "SELECT milestone_title, status, summary, updated_at "
+            "FROM milestones WHERE project_name = ? ORDER BY id ASC",
+            (project_name,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+
+def _is_runner_process(pid: int, project_name: str) -> bool:
+    try:
+        os.kill(pid, 0)
+    except (ProcessLookupError, PermissionError):
+        return False
+    cmdline = Path(f"/proc/{pid}/cmdline")
+    if not cmdline.is_file():
+        return True
+    args = [part.decode("utf-8", errors="replace") for part in cmdline.read_bytes().split(b"\0") if part]
+    return any(arg.endswith("autonomous_runner.py") for arg in args) and any(
+        args[index + 1] == project_name
+        for index, value in enumerate(args[:-1])
+        if value == "--project"
     )
 
 
 @mcp.tool()
+def init_project_workspace(project_name: str) -> str:
+    """Initialize workspace/<name> and create the four worker Git worktrees."""
+    project_dir, worker_paths = setup_project_worktrees(project_name)
+    details = "\n".join(f"  - {name}: {path}" for name, path in worker_paths.items())
+    return f"Projet '{project_name}' initialisé dans : {project_dir}\nWorktrees prêts :\n{details}"
+
+
+@mcp.tool()
 def merge_worker_branch(project_name: str, worker_name: str) -> str:
-    """
-    Committe les modifications du worktree d'un worker et fusionne sa branche
-    dans la branche principale du projet, puis synchronise les autres worktrees.
-    """
+    """Commit and merge a worker branch, then fast-forward clean sibling worktrees."""
     return merge_worker_into_main(project_name, worker_name)
 
 
 @mcp.tool()
 def git_status_overview(project_name: str) -> str:
-    """Affiche l'état Git du dépôt principal et des 4 worktrees du projet."""
+    """Show Git state for the project and its four worker worktrees."""
     return get_project_git_overview(project_name)
 
 
@@ -513,133 +868,230 @@ def update_roadmap_checkpoint(
     status: str,
     summary: str = "",
 ) -> str:
-    """
-    Enregistre l'état d'un jalon (PENDING, IN_PROGRESS, DONE, FAILED) dans SQLite
-    et synchronise le fichier `ROADMAP.md` du projet.
-    """
-    now = datetime.now().isoformat(timespec="seconds")
-    conn = _get_db()
-    conn.execute(
-        """
-        INSERT INTO milestones (project_name, milestone_title, status, summary, updated_at)
-        VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(project_name, milestone_title) DO UPDATE SET
-            status = excluded.status,
-            summary = excluded.summary,
-            updated_at = excluded.updated_at
-        """,
-        (project_name, milestone_title, status.upper(), summary, now),
-    )
-    conn.commit()
+    """Persist a milestone state in SQLite and regenerate the project's ROADMAP.md."""
+    validate_project_name(project_name)
+    title = milestone_title.strip()
+    normalized_status = status.strip().upper()
+    if not title or len(title) > 200:
+        raise ValueError("Le titre du jalon doit contenir de 1 à 200 caractères.")
+    if normalized_status not in VALID_STATUSES:
+        raise ValueError(f"Statut invalide. Valeurs permises : {', '.join(sorted(VALID_STATUSES))}.")
 
-    rows = conn.execute(
-        "SELECT milestone_title, status, summary, updated_at FROM milestones WHERE project_name = ? ORDER BY id ASC",
-        (project_name,),
-    ).fetchall()
-    conn.close()
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    conn = _get_db()
+    try:
+        conn.execute(
+            """
+            INSERT INTO milestones (project_name, milestone_title, status, summary, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(project_name, milestone_title) DO UPDATE SET
+                status = excluded.status,
+                summary = excluded.summary,
+                updated_at = excluded.updated_at
+            """,
+            (project_name, title, normalized_status, summary, now),
+        )
+        conn.commit()
+        rows = conn.execute(
+            "SELECT milestone_title, status, summary, updated_at FROM milestones "
+            "WHERE project_name = ? ORDER BY id ASC",
+            (project_name,),
+        ).fetchall()
+    finally:
+        conn.close()
 
     project_dir = WORKSPACE_DIR / project_name
     project_dir.mkdir(parents=True, exist_ok=True)
-    roadmap_path = project_dir / "ROADMAP.md"
-
-    md_lines = [f"# Roadmap Autonome — {project_name}\n", f"_Dernière mise à jour : {now}_\n"]
-    for title, st, summ, ts in rows:
-        checkbox = "x" if st == "DONE" else " "
-        md_lines.append(f"- [{checkbox}] **{title}** (`{st}` — {ts})")
-        if summ:
-            md_lines.append(f"  - {summ}")
-
-    roadmap_path.write_text("\n".join(md_lines) + "\n", encoding="utf-8")
-    return f"Checkpoint enregistré pour '{milestone_title}' ({status.upper()}) et ROADMAP.md mis à jour."
+    roadmap = [f"# Roadmap Autonome — {project_name}\n", f"_Dernière mise à jour : {now}_\n"]
+    for row_title, row_status, row_summary, updated_at in rows:
+        checkbox = "x" if row_status == "DONE" else " "
+        roadmap.append(f"- [{checkbox}] **{row_title}** (`{row_status}` — {updated_at})")
+        if row_summary:
+            roadmap.append(f"  - {row_summary}")
+    (project_dir / "ROADMAP.md").write_text("\n".join(roadmap) + "\n", encoding="utf-8")
+    return f"Jalon '{title}' enregistré ({normalized_status}); ROADMAP.md mis à jour."
 
 
 @mcp.tool()
 def get_swarm_status(project_name: str) -> str:
-    """Retourne l'état des jalons SQLite et le statut du démon autonome en arrière-plan."""
+    """Show saved milestones, autonomous-runner status, and recent runner logs."""
+    validate_project_name(project_name)
+    rows = _project_status_rows(project_name)
     conn = _get_db()
-    rows = conn.execute(
-        "SELECT milestone_title, status, summary, updated_at FROM milestones WHERE project_name = ? ORDER BY id ASC",
-        (project_name,),
-    ).fetchall()
-    conn.close()
-
+    try:
+        run = conn.execute(
+            "SELECT run_id, pid, max_hours, started_at, finished_at, status "
+            "FROM daemon_runs WHERE project_name = ? ORDER BY started_at DESC LIMIT 1",
+            (project_name,),
+        ).fetchone()
+    finally:
+        conn.close()
     pid_file = STATE_DIR / f"{project_name}.pid"
     daemon_status = "ARRÊTÉ"
-    if pid_file.exists():
+    if run and run[1]:
         try:
-            pid = int(pid_file.read_text(encoding="utf-8").strip())
-            os.kill(pid, 0)
-            daemon_status = f"ACTIF (PID {pid})"
-        except Exception:
-            daemon_status = "ARRÊTÉ (PID obsolète)"
+            pid = int(run[1])
+            if not _is_runner_process(pid, project_name):
+                raise ProcessLookupError(pid)
+            limit = "sans échéance" if run[2] is None else f"durée {run[2]:g} h"
+            daemon_status = f"ACTIF (PID {pid}, {limit}, démarré {run[3]})"
+        except (ValueError, ProcessLookupError, PermissionError):
+            daemon_status = f"{run[5]} (dernier PID terminé)"
+            conn = _get_db()
+            try:
+                conn.execute(
+                    "UPDATE daemon_runs SET status = 'INTERRUPTED', finished_at = ? "
+                    "WHERE run_id = ? AND status IN ('STARTING', 'RUNNING', 'STOPPING')",
+                    (datetime.now().astimezone().isoformat(timespec="seconds"), run[0]),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+    elif run:
+        daemon_status = f"{run[5]} (démarré {run[3]})"
 
-    lines = [f"=== STATUT DU SWARM ({project_name}) ===", f"Démon autonome 48h : {daemon_status}", "\nJalons enregistrés :"]
+    lines = [f"=== SWARM {project_name} ===", f"Démon : {daemon_status}", "\nJalons :"]
     if not rows:
-        lines.append("  Aucun jalon enregistré pour l'instant.")
-    else:
-        for title, st, summ, ts in rows:
-            lines.append(f"  - [{st}] {title} ({ts}) {': ' + summ if summ else ''}")
+        lines.append("  Aucun jalon enregistré.")
+    for title, status, summary, updated_at in rows:
+        suffix = f" — {summary}" if summary else ""
+        lines.append(f"  - [{status}] {title} ({updated_at}){suffix}")
 
     log_file = STATE_DIR / f"{project_name}.log"
     if log_file.exists():
         tail = log_file.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]
-        lines.append("\nDernières lignes du journal démon :")
-        lines.extend([f"  {l}" for l in tail])
-
+        lines.extend(["\nJournal récent :", *[f"  {line}" for line in tail]])
     return "\n".join(lines)
 
 
 @mcp.tool()
-def start_autonomous_daemon(project_name: str, max_hours: float = 48.0) -> str:
-    """
-    Démarre le démon d'endurance en arrière-plan pour développer le projet de façon
-    100 % autonome pendant `max_hours` heures via Codex CLI (authentifié par abonnement ChatGPT).
-    """
+def start_autonomous_daemon(project_name: str, max_hours: float | None = None) -> str:
+    """Start the background runner; an empty .env duration means run until stopped."""
+    validate_project_name(project_name)
+    config = load_runtime_config(BASE_DIR)
+    effective_hours = config.duration_hours if max_hours is None else max_hours
+    if effective_hours is not None and (not math.isfinite(effective_hours) or effective_hours <= 0):
+        raise ValueError("max_hours doit être un nombre positif et fini.")
+    codex = shutil.which("codex")
+    if not codex:
+        return "Codex CLI est introuvable dans PATH. Installe-le avant de démarrer le démon."
+    login = subprocess.run([codex, "login", "status"], capture_output=True, text=True, check=False)
+    if login.returncode or "Logged in" not in login.stdout + login.stderr:
+        return "Codex CLI n'est pas connecté. Lance 'codex login' puis réessaie."
+
     setup_project_worktrees(project_name)
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
     pid_file = STATE_DIR / f"{project_name}.pid"
     if pid_file.exists():
         try:
             existing_pid = int(pid_file.read_text(encoding="utf-8").strip())
-            os.kill(existing_pid, 0)
-            return f"Le démon autonome tourne déjà pour '{project_name}' (PID {existing_pid})."
-        except Exception:
+            if _is_runner_process(existing_pid, project_name):
+                return f"Le démon tourne déjà pour '{project_name}' (PID {existing_pid})."
+            raise ProcessLookupError(existing_pid)
+        except (ValueError, ProcessLookupError, PermissionError):
             pid_file.unlink(missing_ok=True)
 
     log_file = STATE_DIR / f"{project_name}.log"
-    runner_script = BASE_DIR / "daemon" / "autonomous_runner.py"
+    runner = BASE_DIR / "daemon" / "autonomous_runner.py"
     python_bin = BASE_DIR / ".venv" / "bin" / "python"
+    if not runner.is_file() or not python_bin.is_file():
+        raise RuntimeError("L'installation est incomplète. Relance ./install.sh.")
 
-    with open(log_file, "a", encoding="utf-8") as lf:
-        proc = subprocess.Popen(
-            [str(python_bin), "-u", str(runner_script), "--project", project_name, "--max-hours", str(max_hours)],
-            cwd=str(BASE_DIR),
-            stdout=lf,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
+    env = os.environ.copy()
+    # Keep the no-API-key design: codex uses the ChatGPT OAuth session checked above.
+    env.pop("OPENAI_API_KEY", None)
+    env.pop("CODEX_API_KEY", None)
+    run_id = uuid.uuid4().hex
+    started_at = datetime.now().astimezone().isoformat(timespec="seconds")
+    conn = _get_db()
+    try:
+        conn.execute(
+            "INSERT INTO daemon_runs (run_id, project_name, max_hours, started_at, status) "
+            "VALUES (?, ?, ?, ?, 'STARTING')",
+            (run_id, project_name, effective_hours, started_at),
         )
+        conn.commit()
+    finally:
+        conn.close()
 
+    command = [str(python_bin), "-u", str(runner), "--project", project_name, "--run-id", run_id]
+    if effective_hours is not None:
+        command.extend(["--max-hours", str(effective_hours)])
+    with log_file.open("a", encoding="utf-8") as log:
+        try:
+            proc = subprocess.Popen(
+                command,
+                cwd=str(BASE_DIR),
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        except Exception:
+            conn = _get_db()
+            try:
+                conn.execute(
+                    "UPDATE daemon_runs SET status = 'FAILED', finished_at = ? WHERE run_id = ?",
+                    (datetime.now().astimezone().isoformat(timespec="seconds"), run_id),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            raise
     pid_file.write_text(str(proc.pid), encoding="utf-8")
+    conn = _get_db()
+    try:
+        conn.execute(
+            "UPDATE daemon_runs SET pid = ?, status = 'RUNNING' WHERE run_id = ?",
+            (proc.pid, run_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    duration_text = "sans échéance; arrêt manuel requis" if effective_hours is None else f"maximum {effective_hours:g} h"
     return (
-        f"Démon autonome démarré en arrière-plan pour '{project_name}' (PID {proc.pid}, durée max {max_hours}h).\n"
-        f"Journal : {log_file}\n"
-        "Tu peux fermer la fenêtre ChatGPT Desktop : le développement continuera et utilisera ton abonnement ChatGPT sans clé API."
+        f"Démon démarré pour '{project_name}' (PID {proc.pid}, {duration_text}).\n"
+        f"Journal : {log_file}"
     )
 
 
 @mcp.tool()
 def stop_autonomous_daemon(project_name: str) -> str:
-    """Arrête proprement le démon autonome en arrière-plan pour le projet spécifié."""
+    """Stop the project's autonomous runner process group."""
+    validate_project_name(project_name)
     pid_file = STATE_DIR / f"{project_name}.pid"
     if not pid_file.exists():
         return f"Aucun démon actif trouvé pour '{project_name}'."
     try:
         pid = int(pid_file.read_text(encoding="utf-8").strip())
+        if not _is_runner_process(pid, project_name):
+            pid_file.unlink(missing_ok=True)
+            return f"Aucun processus du démon '{project_name}' ne correspond au PID {pid}; fichier PID nettoyé."
+        conn = _get_db()
+        try:
+            conn.execute(
+                "UPDATE daemon_runs SET status = 'STOPPING' WHERE project_name = ? "
+                "AND pid = ? AND status = 'RUNNING'",
+                (project_name, pid),
+            )
+            conn.commit()
+        finally:
+            conn.close()
         os.killpg(os.getpgid(pid), signal.SIGTERM)
+        return f"Signal d'arrêt envoyé au démon de '{project_name}' (PID {pid})."
+    except (ValueError, ProcessLookupError, PermissionError) as exc:
         pid_file.unlink(missing_ok=True)
-        return f"Démon autonome arrêté pour '{project_name}' (PID {pid})."
-    except Exception as exc:
-        pid_file.unlink(missing_ok=True)
-        return f"Processus déjà terminé ({exc}). Fichier PID nettoyé."
+        conn = _get_db()
+        try:
+            conn.execute(
+                "UPDATE daemon_runs SET status = 'STOPPED', finished_at = ? WHERE project_name = ? "
+                "AND status IN ('STARTING', 'RUNNING', 'STOPPING')",
+                (datetime.now().astimezone().isoformat(timespec="seconds"), project_name),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return f"Démon déjà arrêté ({exc}); fichier PID nettoyé."
 
 
 if __name__ == "__main__":
@@ -648,101 +1100,263 @@ if __name__ == "__main__":
 
 ---
 
-## 6. Étape 4 : Démon d'Endurance 48h et Script d'Initialisation
+## 6. Étape 4 : Démon autonome à durée configurable et Script d'Initialisation
 
 ### 6.1 Fichier `daemon/autonomous_runner.py`
 
 Ce script permet d'enchaîner des cycles autonomes de plusieurs dizaines d'heures en invoquant `codex exec` (qui lit `.codex/config.toml`, `AGENTS.md`, les 5 sous-agents `.codex/agents/*.toml` et utilise la session ChatGPT OAuth déjà connectée — **zéro clé API**).
 
 ```python
+from __future__ import annotations
+
 import argparse
+import math
+import os
+import signal
+import shutil
 import sqlite3
 import subprocess
 import sys
-import time
+import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
-BASE_DIR: Path = Path(__file__).resolve().parent.parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from tools.git_worktree import setup_project_worktrees, WORKSPACE_DIR
+from tools.git_worktree import setup_project_worktrees, validate_project_name  # noqa: E402
+from tools.runtime_config import build_codex_command, load_runtime_config  # noqa: E402
 
-STATE_DIR: Path = BASE_DIR / "state"
-DB_PATH: Path = STATE_DIR / "swarm.db"
+STATE_DIR = BASE_DIR / "state"
+DB_PATH = STATE_DIR / "swarm.db"
+STOP_EVENT = threading.Event()
 
 
-def is_project_completed(project_name: str) -> bool:
+def _handle_stop_signal(signum: int, _frame: object) -> None:
+    STOP_EVENT.set()
+    print(f"[{datetime.now().astimezone().isoformat()}] Signal d'arrêt reçu ({signum}).", flush=True)
+
+
+def _has_open_objectives(project_name: str) -> bool:
+    if DB_PATH.exists():
+        conn = sqlite3.connect(str(DB_PATH), timeout=30)
+        try:
+            rows = conn.execute(
+                "SELECT status FROM milestones WHERE project_name = ?", (project_name,)
+            ).fetchall()
+            if any(row[0] in {"PENDING", "IN_PROGRESS", "FAILED"} for row in rows):
+                return True
+        except sqlite3.OperationalError:
+            pass
+        finally:
+            conn.close()
+    roadmap = BASE_DIR / "workspace" / project_name / "ROADMAP.md"
+    if not roadmap.is_file():
+        return False
+    return any(
+        line.lstrip().startswith("- [ ]") or "`IN_PROGRESS`" in line or "`FAILED`" in line
+        for line in roadmap.read_text(encoding="utf-8", errors="replace").splitlines()
+    )
+
+
+def _set_run_state(run_id: str, status: str, *, finished: bool = False) -> None:
     if not DB_PATH.exists():
-        return False
-    conn = sqlite3.connect(str(DB_PATH))
+        return
+    conn = sqlite3.connect(str(DB_PATH), timeout=30)
     try:
-        rows = conn.execute(
-            "SELECT status FROM milestones WHERE project_name = ?",
-            (project_name,),
-        ).fetchall()
-        if not rows:
-            return False
-        return all(r[0] == "DONE" for r in rows)
-    except sqlite3.OperationalError:
-        return False
+        finished_at = datetime.now().astimezone().isoformat(timespec="seconds") if finished else None
+        if finished:
+            conn.execute(
+                "UPDATE daemon_runs SET status = ?, finished_at = ? WHERE run_id = ?",
+                (status, finished_at, run_id),
+            )
+        else:
+            conn.execute("UPDATE daemon_runs SET status = ? WHERE run_id = ?", (status, run_id))
+        conn.commit()
     finally:
         conn.close()
 
 
+def _codex_environment() -> tuple[str, dict[str, str]]:
+    codex = shutil.which("codex")
+    if not codex:
+        raise RuntimeError("Codex CLI est introuvable dans PATH.")
+    login = subprocess.run([codex, "login", "status"], capture_output=True, text=True, check=False)
+    if login.returncode or "Logged in" not in login.stdout + login.stderr:
+        raise RuntimeError("Codex CLI n'est plus connecté. Lance `codex login`.")
+    env = os.environ.copy()
+    # The runner uses the ChatGPT OAuth session, never an API key from the shell.
+    env.pop("OPENAI_API_KEY", None)
+    env.pop("CODEX_API_KEY", None)
+    return codex, env
+
+
+def _cycle_prompt(
+    project_name: str,
+    project_dir: Path,
+    cycle: int,
+    has_open_goal: bool,
+    benchmark_repositories: tuple[str, ...],
+    web_search: bool,
+) -> str:
+    if has_open_goal:
+        objective_step = (
+            "La base persistante contient un objectif PENDING, IN_PROGRESS ou FAILED. Lis aussi ROADMAP.md, "
+            "puis poursuis le premier objectif ouvert sans en abandonner les critères."
+        )
+    else:
+        objective_step = (
+            "Il n'y a pas d'objectif ouvert enregistré. Ne termine pas le projet et n'arrête pas "
+            "le cycle : effectue un audit interne, consulte CULTURE.md à la racine du portable, "
+            "puis crée un petit backlog priorisé de 3 à 5 objectifs réels dans ROADMAP.md via "
+            "update_roadmap_checkpoint. Choisis ensuite le premier objectif."
+        )
+    if benchmark_repositories:
+        benchmark_hint = "Dépôts configurés par l'utilisateur : " + ", ".join(benchmark_repositories)
+    elif web_search:
+        benchmark_hint = (
+            "Aucun dépôt de comparaison configuré. Si la roadmap n'a plus d'objectif ouvert, "
+            "cherche des dépôts publics pertinents avec la recherche web et vérifie leur licence."
+        )
+    else:
+        benchmark_hint = (
+            "La recherche web est désactivée; utilise les sources locales déjà fournies et "
+            "l'audit interne, sans prétendre avoir vérifié de dépôts externes."
+        )
+    return (
+        f"Cycle autonome #{cycle} pour `{project_name}` situé dans `{project_dir}`.\n"
+        f"1. Lis CAHIER_DES_CHARGES.md, ROADMAP.md, l'état Git et le code du projet. {objective_step}\n"
+        f"2. {benchmark_hint} Utilise aussi workspace/{project_name}/BENCHMARKS.md s'il existe.\n"
+        "3. Pour toute idée concurrente, adapte le concept au projet, n'importe pas de code, "
+        "contrôle la licence, estime I, A et E sur 10, rejette A < 5 et classe par S=(I×A)/E. "
+        "Préserve l'identité du projet et évite le feature bloat.\n"
+        "4. Délègue l'objectif à qa_mini_orchestrator; utilise les worktrees et merge_worker_branch. "
+        "Ajoute ou actualise un jalon avant de coder. Exécute les validations pertinentes et "
+        "marque DONE uniquement après intégration et résultats vérifiés.\n"
+        "5. Quand tous les jalons sont DONE, au prochain cycle lance un nouvel audit et ajoute "
+        "d'autres améliorations justifiées. Ne t'arrête jamais parce que la roadmap est terminée. "
+        "Arrête uniquement sur signal d'arrêt ou échéance explicite. S'il n'existe aucune "
+        "amélioration utile, n'invente pas de fonctionnalité : documente l'audit, réponds avec "
+        "le marqueur exact NO_ACTIONABLE_GAPS, puis attends la prochaine réévaluation."
+    )
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Démon autonome 48h basé sur Codex CLI (0 clé API)")
+    parser = argparse.ArgumentParser(description="Démon Codex à objectifs continus")
     parser.add_argument("--project", required=True, help="Nom du projet dans workspace/")
-    parser.add_argument("--max-hours", type=float, default=48.0, help="Durée maximale en heures")
+    parser.add_argument("--run-id", required=True, help="Identifiant de l'exécution persistante")
+    parser.add_argument(
+        "--max-hours", type=float, default=None,
+        help="Durée maximale; omise signifie que le démon tourne jusqu'à son arrêt explicite",
+    )
     args = parser.parse_args()
+    validate_project_name(args.project)
+    if args.max_hours is not None and (not math.isfinite(args.max_hours) or args.max_hours <= 0):
+        parser.error("--max-hours doit être un nombre positif et fini")
 
-    project_dir, _ = setup_project_worktrees(args.project)
-    deadline = datetime.now() + timedelta(hours=args.max_hours)
-    cycle = 0
-
-    print(f"[{datetime.now().isoformat()}] Démarrage du démon autonome pour '{args.project}' (fin max : {deadline.isoformat()})")
-
-    while datetime.now() < deadline:
-        cycle += 1
-        if is_project_completed(args.project):
-            print(f"[{datetime.now().isoformat()}] Tous les jalons de '{args.project}' sont marqués DONE. Arrêt propre.")
-            break
-
-        prompt = (
-            f"Cycle autonome #{cycle} pour le projet `{args.project}` situé dans `{project_dir}`.\n"
-            f"1. Lis `ROADMAP.md` et `CAHIER_DES_CHARGES.md` dans `{project_dir}` (crée `ROADMAP.md` via `update_roadmap_checkpoint` s'il n'existe pas encore).\n"
-            f"2. Identifie le prochain jalon non terminé (`PENDING` ou `IN_PROGRESS`).\n"
-            f"3. Délègue ce jalon au sous-agent `qa_mini_orchestrator` afin qu'il coordonne `worker_frontend`, `worker_backend`, `worker_db` et `worker_tests` dans leurs worktrees respectifs, fusionne leurs branches via `merge_worker_branch` et valide tous les tests.\n"
-            f"4. Mets à jour l'avancement avec `update_roadmap_checkpoint`.\n"
-            f"5. Si tous les jalons du cahier des charges sont terminés et testés, marque-les tous `DONE`."
+    signal.signal(signal.SIGTERM, _handle_stop_signal)
+    signal.signal(signal.SIGINT, _handle_stop_signal)
+    outcome = "FAILED"
+    run_id = args.run_id
+    try:
+        config = load_runtime_config(BASE_DIR)
+        duration_hours = args.max_hours if args.max_hours is not None else config.duration_hours
+        deadline = (
+            datetime.now().astimezone() + timedelta(hours=duration_hours)
+            if duration_hours is not None
+            else None
+        )
+        project_dir, _ = setup_project_worktrees(args.project)
+        codex, env = _codex_environment()
+        _set_run_state(run_id, "RUNNING")
+        limit_text = deadline.isoformat() if deadline else "aucune échéance"
+        print(
+            f"[{datetime.now().astimezone().isoformat()}] Démon lancé pour {args.project!r}; "
+            f"fin : {limit_text}",
+            flush=True,
         )
 
-        print(f"[{datetime.now().isoformat()}] Lancement du cycle Codex #{cycle}...")
-        proc = subprocess.run(
-            [
-                "codex",
-                "exec",
-                "--sandbox",
-                "workspace-write",
-                "--ask-for-approval",
-                "never",
-                prompt,
-            ],
-            cwd=str(BASE_DIR),
-            text=True,
-            check=False,
-        )
-
-        if proc.returncode != 0:
-            print(
-                f"[{datetime.now().isoformat()}] Cycle #{cycle} interrompu (code {proc.returncode}). "
-                "Pause de sécurité de 30s avant reprise..."
+        cycle = 0
+        while not STOP_EVENT.is_set():
+            if deadline is not None and datetime.now().astimezone() >= deadline:
+                outcome = "DURATION_ELAPSED"
+                break
+            cycle += 1
+            prompt = _cycle_prompt(
+                args.project,
+                project_dir,
+                cycle,
+                _has_open_objectives(args.project),
+                config.benchmark_repositories,
+                config.web_search,
             )
-            time.sleep(30)
-        else:
-            print(f"[{datetime.now().isoformat()}] Cycle #{cycle} terminé. Pause de 5s avant le cycle suivant...")
-            time.sleep(5)
+            command = build_codex_command(
+                codex,
+                config,
+                [
+                    "exec",
+                    "--sandbox",
+                    "workspace-write",
+                    "--ask-for-approval",
+                    "never",
+                    prompt,
+                ],
+            )
+            remaining = None if deadline is None else (deadline - datetime.now().astimezone()).total_seconds()
+            if remaining is not None and remaining <= 0:
+                outcome = "DURATION_ELAPSED"
+                break
+
+            print(f"[{datetime.now().astimezone().isoformat()}] Lancement du cycle #{cycle}…", flush=True)
+            try:
+                proc = subprocess.run(
+                    command,
+                    cwd=str(BASE_DIR),
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    check=False,
+                    timeout=None if remaining is None else max(1, int(remaining)),
+                )
+            except subprocess.TimeoutExpired:
+                outcome = "DURATION_ELAPSED"
+                print("Échéance atteinte pendant un cycle Codex; arrêt.", flush=True)
+                break
+
+            if proc.stdout:
+                print(proc.stdout, flush=True)
+
+            if STOP_EVENT.is_set():
+                outcome = "STOPPED"
+                break
+            no_actionable_gaps = "NO_ACTIONABLE_GAPS" in (proc.stdout or "")
+            pause = (
+                config.idle_pause_seconds
+                if no_actionable_gaps
+                else config.success_pause_seconds if proc.returncode == 0 else config.failure_pause_seconds
+            )
+            if proc.returncode:
+                print(f"Cycle #{cycle} arrêté avec le code {proc.returncode}; reprise différée.", flush=True)
+            else:
+                print(f"Cycle #{cycle} terminé.", flush=True)
+            if deadline is not None:
+                remaining = (deadline - datetime.now().astimezone()).total_seconds()
+                if remaining <= 0:
+                    outcome = "DURATION_ELAPSED"
+                    break
+                pause = min(pause, remaining)
+            if pause > 0 and STOP_EVENT.wait(pause):
+                outcome = "STOPPED"
+                break
+
+        if STOP_EVENT.is_set():
+            outcome = "STOPPED"
+        print(f"[{datetime.now().astimezone().isoformat()}] Démon terminé ({outcome}).", flush=True)
+    finally:
+        _set_run_state(run_id, outcome, finished=True)
+        (STATE_DIR / f"{args.project}.pid").unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
@@ -763,6 +1377,11 @@ PROJECT_NAME="${1:-}"
 if [[ -z "$PROJECT_NAME" ]]; then
   echo "Usage: ./init_project.sh <nom-du-projet>"
   exit 1
+fi
+
+if [[ ! "$PROJECT_NAME" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$ || "$PROJECT_NAME" == *..* ]]; then
+  echo "Nom invalide : utilise des lettres, chiffres, underscores, points ou tirets, sans slash ni '..'." >&2
+  exit 2
 fi
 
 TARGET_DIR="$SCRIPT_DIR/workspace/$PROJECT_NAME"
@@ -791,11 +1410,11 @@ Décrire ici le concept du site, les utilisateurs cibles et les fonctionnalités
 EOF
 fi
 
-"$SCRIPT_DIR/.venv/bin/python" -c "from tools.git_worktree import setup_project_worktrees; setup_project_worktrees('$PROJECT_NAME')"
+"$SCRIPT_DIR/.venv/bin/python" -c 'import sys; from tools.git_worktree import setup_project_worktrees; setup_project_worktrees(sys.argv[1])' "$PROJECT_NAME"
 
 echo "Projet '$PROJECT_NAME' prêt dans : $TARGET_DIR"
 echo "1. Édite $TARGET_DIR/CAHIER_DES_CHARGES.md"
-echo "2. Ouvre le dossier '$SCRIPT_DIR' dans l'application ChatGPT Desktop et demande :"
+echo "2. Depuis la racine du portable, lance './codex.sh' et demande :"
 echo "   « Développe le projet $PROJECT_NAME en suivant le cahier des charges. »"
 ```
 
@@ -837,20 +1456,19 @@ Exécute ces vérifications depuis `chatgpt-swarm-portable/` avant de conclure :
 
 ---
 
-## 8. Utilisation Quotidienne depuis ChatGPT Desktop sur Fedora 44
+## 8. Utilisation Quotidienne depuis Codex CLI sur Linux
 
-1. **Connexion unique (sans clé API) :** Vérifie que tu es connecté à ton compte ChatGPT dans l'application ChatGPT Desktop (et lance `codex login` une fois dans un terminal pour synchroniser Codex CLI).
+1. **Connexion unique (sans clé API) :** lance `codex login` une fois dans un terminal pour connecter Codex CLI à ton compte ChatGPT.
 2. **Préparer un projet dans `workspace/` :**
    ```bash
    ./init_project.sh mon-site-web
    # Rédige ton cahier des charges dans workspace/mon-site-web/CAHIER_DES_CHARGES.md
    ```
-3. **Ouvrir dans ChatGPT Desktop :**
-   * Ouvre l'application **ChatGPT** sur ton Fedora 44 et sélectionne le dossier `chatgpt-swarm-portable/` comme espace de travail local.
-   * ChatGPT charge automatiquement `AGENTS.md`, `.codex/config.toml`, les 5 sous-agents et les outils `swarm_tools`.
+3. **Ouvrir le projet :** lance `./codex.sh` depuis la racine `chatgpt-swarm-portable/` et approuve le projet pour charger `AGENTS.md`, `.codex/config.toml`, les 5 agents personnalisés et les outils `swarm_tools`.
 4. **Piloter le Superviseur :**
    * **Mode interactif supervisé (en direct dans l'interface) :** Écris simplement :
      > *« Initialise et développe intégralement le projet `mon-site-web` en déléguant chaque jalon au `qa_mini_orchestrator` et ses 4 workers. »*
-   * **Mode autonomie totale 48h (même fenêtre fermée) :** Écris simplement :
-     > *« Lance le démon autonome sur `mon-site-web` pour 48 heures. »*
+   * **Mode continu sans échéance :** laisse `SWARM_DURATION_HOURS` vide dans `.env`, puis demande le développement autonome.
+   * **Mode avec durée définie :** règle `SWARM_DURATION_HOURS=48` ou donne une durée explicite au lancement.
+   * **Arrêt manuel :** demande l'arrêt du démon ou appelle `stop_autonomous_daemon`.
    * À tout moment, demande dans le chat : *« Donne-moi le statut du swarm et l'état Git de `mon-site-web` »*.

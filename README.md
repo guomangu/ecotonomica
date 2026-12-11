@@ -1,16 +1,22 @@
 # Swarm de développement portable
 
-Ce dossier fournit un orchestrateur Codex, quatre agents spécialisés, un serveur MCP local, des Git worktrees isolés et un démon optionnel piloté par SQLite. Les dépendances Python sont isolées dans `.venv`; le CLI s'authentifie avec la session ChatGPT et le démon retire `OPENAI_API_KEY` de son environnement.
+Ce dossier fournit un orchestrateur Codex, quatre agents spécialisés, un serveur MCP local, des Git worktrees isolés et un démon continu piloté par SQLite. Les dépendances Python sont isolées dans `.venv`; le CLI s'authentifie avec la session ChatGPT et le démon retire `OPENAI_API_KEY` de son environnement.
 
 ## Installation
 
-Depuis ce dossier :
+Depuis le dossier parent du portable, lance `./install.sh`, ou lance `./install.sh` depuis ce dossier :
 
 ```bash
 ./install.sh
 ```
 
-Le script crée les fichiers manquants sans écraser ceux qui existent, crée `.venv` et y installe le SDK MCP. Il vérifie aussi la disponibilité de Python, Git et Codex CLI. Si Codex n'est pas encore connecté, lance `codex login` une fois.
+Le script crée les fichiers manquants sans écraser ceux qui existent, crée `.venv` et y installe le SDK MCP. Il vérifie Python et Git, installe Codex CLI dans l'espace utilisateur s'il manque, puis vérifie la session. Si Codex n'est pas encore connecté, lance `codex login` une fois.
+
+## Profil dans `.env`
+
+Le fichier `.env` à la racine est local et ignoré par Git. Il règle le modèle (`gpt-6-luna`), le raisonnement (`high`), le nombre d'agents, la profondeur, la recherche web, les pauses et les dépôts de référence. `.env.example` donne les valeurs par défaut. Lance toujours `./codex.sh` pour que le profil s'applique au parent Codex; les agents personnalisés héritent du même modèle et niveau.
+
+`SWARM_DURATION_HOURS` vide signifie sans échéance : le démon continue même après avoir terminé les jalons courants. Une valeur comme `48` fixe la durée. Une durée explicite passée au lancement prime sur `.env`. Pour l'arrêter, demande l'arrêt du démon ou utilise `stop_autonomous_daemon`.
 
 ## Créer un projet
 
@@ -18,9 +24,9 @@ Le script crée les fichiers manquants sans écraser ceux qui existent, crée `.
 ./init_project.sh mon-projet
 ```
 
-Complète ensuite `workspace/mon-projet/CAHIER_DES_CHARGES.md`. Pour travailler sur le projet, lance `codex` depuis la racine de ce dossier et demande-lui d'initialiser et développer `mon-projet`. Le projet Codex doit être approuvé afin que les réglages locaux et le serveur MCP soient chargés.
+Complète ensuite `workspace/mon-projet/CAHIER_DES_CHARGES.md`. Lance `./codex.sh` depuis la racine du portable; demande de développer `mon-projet` de façon autonome pour démarrer la boucle continue. Le projet Codex doit être approuvé afin que les réglages locaux et le serveur MCP soient chargés.
 
-Le démon de longue durée est optionnel : demande explicitement à Codex de le démarrer pour le projet concerné. Le suivi se trouve dans `state/swarm.db` et `state/<projet>.log`.
+Quand la roadmap n'a plus d'objectif ouvert, le démon consulte `CULTURE.md`, audite le projet, établit un benchmark, priorise les écarts utiles et alimente la roadmap. Le suivi des jalons et exécutions se trouve dans `state/swarm.db`; les journaux sont dans `state/<projet>.log`.
 
 ## Compatibilité Linux
 

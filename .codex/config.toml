@@ -3,9 +3,9 @@ approval_policy = "never"
 sandbox_mode = "workspace-write"
 
 [agents]
-# Jusqu'à 6 threads d'agents actifs simultanément
-max_concurrent_threads_per_session = 6
-# Profondeur 2 : ChatGPT Desktop (0) -> qa_mini_orchestrator (1) -> 4 Workers (2)
+# Le lanceur applique la valeur de SWARM_MAX_THREADS dans .env.
+max_concurrent_threads_per_session = 4
+# Limite héritée pour le backend multi-agent V1; le backend V2 peut l'ignorer.
 max_depth = 2
 
 [mcp_servers.swarm_tools]

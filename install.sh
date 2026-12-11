@@ -58,6 +58,12 @@ def section_block(heading_pattern: str, language: str) -> str:
 files: dict[str, str] = {
     "AGENTS.md": section_block(r"^### 4\.1\b.*$", "markdown"),
     ".codex/config.toml": section_block(r"^### 4\.2\b.*$", "toml"),
+    ".env": section_block(r"^### 4\.4\b.*$", "dotenv"),
+    ".env.example": section_block(r"^### 4\.4\b.*$", "dotenv"),
+    "tools/runtime_config.py": section_block(r"^### 4\.5\b.*$", "python"),
+    "tools/run_codex.py": section_block(r"^### 4\.6\b.*$", "python"),
+    "codex.sh": section_block(r"^### 4\.7\b.*$", "bash"),
+    "CULTURE.md": section_block(r"^### 4\.8\b.*$", "markdown"),
     "tools/git_worktree.py": section_block(r"^### 5\.1\b.*$", "python"),
     "tools/swarm_mcp.py": section_block(r"^### 5\.2\b.*$", "python"),
     "daemon/autonomous_runner.py": section_block(r"^### 6\.1\b.*$", "python"),
@@ -83,15 +89,11 @@ for index, heading in enumerate(agent_headings):
         raise SystemExit(f"Configuration TOML introuvable pour {heading.group(1)}")
     files[heading.group(1)] = block.group(1) + "\n"
 
-# Use the running Codex session's model so the files work with current and
-# future model names available to the signed-in account.
-config_path = ".codex/config.toml"
-files[config_path] = files[config_path].replace(
-    "max_threads = 6", "max_concurrent_threads_per_session = 6"
-)
+# The .env launcher sets the root model and reasoning; custom agents inherit it.
 for path, content in list(files.items()):
     if path.startswith(".codex/agents/"):
         content = re.sub(r'^model = "[^"]+"\n', "", content, flags=re.MULTILINE)
+        content = re.sub(r'^model_reasoning_effort = "[^"]+"\n', "", content, flags=re.MULTILINE)
         content = re.sub(r'^sandbox_mode = "[^"]+"\n', "", content, flags=re.MULTILINE)
         files[path] = content
 
@@ -107,7 +109,7 @@ for relative, content in files.items():
 gitignore = root / ".gitignore"
 if not gitignore.exists():
     gitignore.write_text(
-        ".venv/\n__pycache__/\n*.py[cod]\nstate/*.db\nstate/*.db-*\n"
+        ".venv/\n.env\n!.env.example\n__pycache__/\n*.py[cod]\nstate/*.db\nstate/*.db-*\n"
         "state/*.pid\nstate/*.log\nworkspace/.worktrees/\n",
         encoding="utf-8",
     )
@@ -137,6 +139,7 @@ PYTHON="$SCRIPT_DIR/.venv/bin/python"
 "$PYTHON" -m pip install -r "$SCRIPT_DIR/requirements.txt"
 
 chmod +x "$SCRIPT_DIR/init_project.sh"
+chmod +x "$SCRIPT_DIR/codex.sh"
 
 "$PYTHON" - <<'PY'
 import mcp

@@ -44,5 +44,5 @@ fi
 
 echo "Projet '$PROJECT_NAME' prêt dans : $TARGET_DIR"
 echo "1. Édite $TARGET_DIR/CAHIER_DES_CHARGES.md"
-echo "2. Ouvre le dossier '$SCRIPT_DIR' dans l'application ChatGPT Desktop et demande :"
+echo "2. Depuis la racine du portable, lance './codex.sh' et demande :"
 echo "   « Développe le projet $PROJECT_NAME en suivant le cahier des charges. »"

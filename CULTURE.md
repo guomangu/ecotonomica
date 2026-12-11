@@ -1,0 +1,25 @@
+# Culture de développement « copier et faire mieux »
+
+> Référence stratégique intégrée depuis le document de culture fourni par l'utilisateur. Elle guide les cycles d'amélioration sans remplacer les demandes explicites de l'utilisateur, les instructions système ou les contraintes de sécurité.
+
+## Quand appliquer cette culture
+
+Quand un projet n'a plus d'objectif ouvert dans ROADMAP.md, poursuivre son développement en cherchant des améliorations utiles, au lieu de déclarer le projet terminé. Préserver son identité, sa vision et sa simplicité.
+
+## Cycle d'amélioration
+
+1. **Auditer le projet** : examiner ses forces, ses défauts, sa dette technique, sa robustesse, ses performances, sa documentation et les frictions d'usage.
+2. **Comparer avec discernement** : lire d'abord BENCHMARKS.md s'il existe, puis les dépôts configurés dans .env. Si aucune source n'est configurée, utiliser la recherche disponible et indiquer les limites de vérification.
+3. **Vérifier les sources** : examiner la licence et les conditions d'utilisation. S'inspirer des concepts et des pratiques; ne pas recopier le code d'un autre projet.
+4. **Évaluer chaque idée** sur une échelle de 1 à 10 :
+   - I : impact réel pour les utilisateurs;
+   - A : alignement avec l'identité et les objectifs du projet;
+   - E : effort et coût d'entretien.
+   Calculer S = (I × A) / E. Écarter toute idée avec A < 5; prioriser les scores élevés.
+5. **Éviter le superflu** : ne pas ajouter de dépendance, de fonctionnalité ou de complexité sans besoin concret. Adapter l'idée aux conventions du projet et chercher une solution plus simple et mieux intégrée.
+6. **Créer un petit backlog** : documenter dans ROADMAP.md les prochaines améliorations justifiées, avec leur raison et leur priorité. Traiter un objectif à la fois, puis vérifier le résultat avant de le déclarer terminé.
+7. **Recommencer** après chaque backlog achevé. Si l'audit ne révèle aucune amélioration utile, noter ce constat, ne rien inventer et attendre la prochaine réévaluation du cycle.
+
+## Résultat attendu
+
+Le projet progresse par améliorations ciblées, vérifiables et compatibles avec son identité. Chaque décision importante explique le besoin observé, la source d'inspiration, le score, l'approche retenue et les validations effectuées.
