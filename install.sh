@@ -110,7 +110,7 @@ gitignore = root / ".gitignore"
 if not gitignore.exists():
     gitignore.write_text(
         ".venv/\n.env\n!.env.example\n__pycache__/\n*.py[cod]\nstate/*.db\nstate/*.db-*\n"
-        "state/*.pid\nstate/*.log\nworkspace/.worktrees/\n",
+        "state/*.pid\nstate/*.log\n/workspace/*\n!/workspace/.gitkeep\n",
         encoding="utf-8",
     )
     print("Créé : .gitignore")

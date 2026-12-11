@@ -7,6 +7,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +22,7 @@ from tools.git_worktree import (  # noqa: E402
     WORKSPACE_DIR,
     get_project_git_overview,
     merge_worker_into_main,
+    project_lock,
     setup_project_worktrees,
     validate_project_name,
 )
@@ -217,9 +219,7 @@ def get_swarm_status(project_name: str) -> str:
     return "\n".join(lines)
 
 
-@mcp.tool()
-def start_autonomous_daemon(project_name: str, max_hours: float | None = None) -> str:
-    """Start the background runner; an empty .env duration means run until stopped."""
+def _start_autonomous_daemon_unlocked(project_name: str, max_hours: float | None = None) -> str:
     validate_project_name(project_name)
     config = load_runtime_config(BASE_DIR)
     effective_hours = config.duration_hours if max_hours is None else max_hours
@@ -294,13 +294,74 @@ def start_autonomous_daemon(project_name: str, max_hours: float | None = None) -
     pid_file.write_text(str(proc.pid), encoding="utf-8")
     conn = _get_db()
     try:
-        conn.execute(
-            "UPDATE daemon_runs SET pid = ?, status = 'RUNNING' WHERE run_id = ?",
-            (proc.pid, run_id),
-        )
+        conn.execute("UPDATE daemon_runs SET pid = ? WHERE run_id = ?", (proc.pid, run_id))
         conn.commit()
     finally:
         conn.close()
+
+    startup_deadline = time.monotonic() + 30
+    run_status = "STARTING"
+    while time.monotonic() < startup_deadline:
+        conn = _get_db()
+        try:
+            row = conn.execute(
+                "SELECT status FROM daemon_runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            run_status = row[0] if row else "FAILED"
+        finally:
+            conn.close()
+        if run_status != "STARTING" or proc.poll() is not None:
+            break
+        time.sleep(0.1)
+
+    if run_status == "STARTING":
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=5)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        conn = _get_db()
+        try:
+            conn.execute(
+                "UPDATE daemon_runs SET status = 'FAILED', finished_at = ? "
+                "WHERE run_id = ? AND status = 'STARTING'",
+                (datetime.now().astimezone().isoformat(timespec="seconds"), run_id),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT status FROM daemon_runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            run_status = row[0] if row else "FAILED"
+        finally:
+            conn.close()
+
+    if run_status != "RUNNING" or proc.poll() is not None:
+        # A short deadline or startup failure can finish before start returns.
+        # Keep the terminal outcome and remove only this run's stale PID.
+        if pid_file.exists() and pid_file.read_text(encoding="utf-8").strip() == str(proc.pid):
+            pid_file.unlink(missing_ok=True)
+        conn = _get_db()
+        try:
+            conn.execute(
+                "UPDATE daemon_runs SET status = 'FAILED', finished_at = ? "
+                "WHERE run_id = ? AND status IN ('STARTING', 'RUNNING') AND ? IS NOT NULL",
+                (datetime.now().astimezone().isoformat(timespec="seconds"), run_id, proc.poll()),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT status FROM daemon_runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            run_status = row[0] if row else "FAILED"
+        finally:
+            conn.close()
+        return (
+            f"Le démon de '{project_name}' s'est terminé pendant le démarrage "
+            f"({run_status}). Journal : {log_file}"
+        )
     duration_text = "sans échéance; arrêt manuel requis" if effective_hours is None else f"maximum {effective_hours:g} h"
     return (
         f"Démon démarré pour '{project_name}' (PID {proc.pid}, {duration_text}).\n"
@@ -309,8 +370,14 @@ def start_autonomous_daemon(project_name: str, max_hours: float | None = None) -
 
 
 @mcp.tool()
-def stop_autonomous_daemon(project_name: str) -> str:
-    """Stop the project's autonomous runner process group."""
+def start_autonomous_daemon(project_name: str, max_hours: float | None = None) -> str:
+    """Start one runner per project; an empty .env duration runs until stopped."""
+    validate_project_name(project_name)
+    with project_lock(project_name, "daemon"):
+        return _start_autonomous_daemon_unlocked(project_name, max_hours)
+
+
+def _stop_autonomous_daemon_unlocked(project_name: str) -> str:
     validate_project_name(project_name)
     pid_file = STATE_DIR / f"{project_name}.pid"
     if not pid_file.exists():
@@ -345,6 +412,14 @@ def stop_autonomous_daemon(project_name: str) -> str:
         finally:
             conn.close()
         return f"Démon déjà arrêté ({exc}); fichier PID nettoyé."
+
+
+@mcp.tool()
+def stop_autonomous_daemon(project_name: str) -> str:
+    """Stop the project's autonomous runner process group."""
+    validate_project_name(project_name)
+    with project_lock(project_name, "daemon"):
+        return _stop_autonomous_daemon_unlocked(project_name)
 
 
 if __name__ == "__main__":

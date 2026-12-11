@@ -158,9 +158,11 @@ def main() -> None:
             if duration_hours is not None
             else None
         )
+        # Publish readiness only after signal handlers are installed. The MCP
+        # start call waits for this state before exposing a stoppable PID.
+        _set_run_state(run_id, "RUNNING")
         project_dir, _ = setup_project_worktrees(args.project)
         codex, env = _codex_environment()
-        _set_run_state(run_id, "RUNNING")
         limit_text = deadline.isoformat() if deadline else "aucune échéance"
         print(
             f"[{datetime.now().astimezone().isoformat()}] Démon lancé pour {args.project!r}; "

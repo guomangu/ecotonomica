@@ -540,20 +540,44 @@ Le projet progresse par améliorations ciblées, vérifiables et compatibles ave
 
 ### 5.1 Fichier `tools/git_worktree.py`
 
-Ce module gère la création du dépôt Git dans `workspace/<projet>`, le déploiement des 4 worktrees isolés et les fusions sans conflit.
+Ce module gère la création du dépôt Git dans `workspace/<projet>`, le déploiement des 4 worktrees isolés et les fusions avec gestion explicite des conflits.
+
+Les worktrees sont indépendants du langage. Le projet doit être directement dans `workspace/`, avoir un checkout principal propre et conserver des remotes capables de fournir les commits épinglés de ses sous-modules. Les builds et tests dépendent des outils propres au projet; le portable ne peut pas installer automatiquement toutes les toolchains. Cette installation cible Linux et refuse un dépôt principal modifié afin de ne pas lancer les agents sur une base ambiguë.
 
 ```python
 from __future__ import annotations
 
+import fcntl
 import re
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 WORKSPACE_DIR = BASE_DIR / "workspace"
 WORKTREES_BASE_DIR = WORKSPACE_DIR / ".worktrees"
 WORKER_NAMES = ["worker_frontend", "worker_backend", "worker_db", "worker_tests"]
 PROJECT_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$")
+BOOTSTRAP_IGNORE_RULES = (
+    ".env",
+    ".env.*",
+    "!.env.example",
+    "*.key",
+    "*.pem",
+    "*.p12",
+    "*.pfx",
+    "*.seed",
+    "wallet*.json",
+    "node_modules/",
+    ".venv/",
+    "__pycache__/",
+    "*.py[cod]",
+    "*.log",
+    "dist/",
+    "build/",
+    "target/",
+)
 
 
 def validate_project_name(project_name: str) -> str:
@@ -574,7 +598,8 @@ def run_git(args: list[str], cwd: Path) -> tuple[int, str, str]:
     proc = subprocess.run(
         ["git", *args], cwd=str(cwd), capture_output=True, text=True, check=False
     )
-    return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+    # Preserve leading spaces in porcelain status output; they carry Git state.
+    return proc.returncode, proc.stdout.rstrip("\n"), proc.stderr.strip()
 
 
 def _must_git(args: list[str], cwd: Path) -> str:
@@ -596,13 +621,131 @@ def _project_dir(project_name: str) -> Path:
 
 def _ensure_gitignore(project_dir: Path) -> None:
     gitignore = project_dir / ".gitignore"
-    if gitignore.exists():
+    existing = gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""
+    present = set(existing.splitlines())
+    missing = [rule for rule in BOOTSTRAP_IGNORE_RULES if rule not in present]
+    if not missing:
         return
-    gitignore.write_text(
-        "node_modules/\n.venv/\n__pycache__/\n*.py[cod]\n.env\n.env.*\n"
-        "!.env.example\n*.log\n.DS_Store\ndist/\n.next/\n",
-        encoding="utf-8",
+    prefix = existing
+    if prefix and not prefix.endswith("\n"):
+        prefix += "\n"
+    if prefix and not prefix.endswith("\n\n"):
+        prefix += "\n"
+    gitignore.write_text(prefix + "\n".join(missing) + "\n", encoding="utf-8")
+
+
+def _is_bootstrap_ignored_path(path: str) -> bool:
+    candidate = Path(path)
+    basename = candidate.name
+    if basename == ".env" or (basename.startswith(".env.") and basename != ".env.example"):
+        return True
+    if basename.endswith((".key", ".pem", ".p12", ".pfx", ".seed", ".pyc", ".pyo", ".pyd", ".log")):
+        return True
+    if basename.startswith("wallet") and basename.endswith(".json"):
+        return True
+    ignored_directories = {"node_modules", ".venv", "__pycache__", "dist", "build", "target"}
+    return bool(ignored_directories.intersection(candidate.parts))
+
+
+def _unstage_bootstrap_ignored_files(project_dir: Path) -> None:
+    """Keep ignored secret/build files on disk but out of the initial commit."""
+    tracked = _must_git(["ls-files", "-z"], project_dir)
+    for path in (item for item in tracked.split("\0") if item and _is_bootstrap_ignored_path(item)):
+        _must_git(["rm", "--cached", "--", f":(literal){path}"], project_dir)
+
+
+def _ensure_git_identity(repo_dir: Path, name: str, email: str) -> None:
+    """Set fallback commit identity only when the repository has none."""
+    for key, value in (("user.name", name), ("user.email", email)):
+        code, _, _ = run_git(["config", "--get", key], repo_dir)
+        if code != 0:
+            _must_git(["config", key, value], repo_dir)
+
+
+def _require_clean_checkout(project_dir: Path) -> None:
+    status = _must_git(
+        [
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+            "--no-renames",
+            "-z",
+        ],
+        project_dir,
     )
+    ignored_submodule_paths: set[str] = set()
+    gitmodules = project_dir / ".gitmodules"
+    if gitmodules.is_file():
+        code, configured_paths, err = run_git(
+            [
+                "config",
+                "-z",
+                "--file",
+                str(gitmodules),
+                "--get-regexp",
+                r"^submodule\..*\.path$",
+            ],
+            project_dir,
+        )
+        if code not in {0, 1}:
+            raise RuntimeError(f"Lecture de {gitmodules} impossible : {err or configured_paths}")
+        for record in configured_paths.split("\0"):
+            _, separator, submodule_path = record.partition("\n")
+            if not separator:
+                continue
+            code, submodule_status, err = run_git(
+                ["submodule", "status", "--", f":(literal){submodule_path}"],
+                project_dir,
+            )
+            if code:
+                raise RuntimeError(
+                    f"État du sous-module {submodule_path!r} illisible : {err or submodule_status}"
+                )
+            marker = submodule_status[:1]
+            submodule_dir = project_dir / submodule_path
+            if marker == "-":
+                # Gitlinks with no checkout are safe: each worker will initialize
+                # the exact commit recorded by the parent repository.
+                ignored_submodule_paths.add(submodule_path)
+            elif marker == " " and (submodule_dir / ".git").exists():
+                # A nested, uninitialized gitlink makes the parent appear modified
+                # in the outer status. Recursively verify its contents before
+                # treating that status as safe to ignore.
+                _require_clean_checkout(submodule_dir)
+                ignored_submodule_paths.add(submodule_path)
+
+    changed_paths = []
+    for entry in status.split("\0"):
+        if not entry:
+            continue
+        path = entry[3:] if len(entry) > 3 else entry
+        if path not in ignored_submodule_paths:
+            changed_paths.append(path)
+    if changed_paths:
+        sample = ", ".join(changed_paths[:8])
+        suffix = " …" if len(changed_paths) > 8 else ""
+        raise RuntimeError(
+            f"Checkout {project_dir} contient des modifications locales "
+            f"({sample}{suffix}). Elles sont préservées; crée un commit propre ou "
+            "une copie Git propre avant d'initialiser les worktrees."
+        )
+
+
+@contextmanager
+def project_lock(project_name: str, purpose: str) -> Iterator[None]:
+    """Serialize concurrent setup or daemon control for one project."""
+    validate_project_name(project_name)
+    if purpose not in {"setup", "daemon"}:
+        raise ValueError("Type de verrou de projet invalide.")
+    lock_dir = WORKTREES_BASE_DIR / ".locks"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = lock_dir / f"{project_name}.{purpose}.lock"
+    with lock_path.open("a", encoding="utf-8") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def _worktree_registered(project_dir: Path, worktree_path: Path) -> bool:
@@ -614,7 +757,7 @@ def _worktree_registered(project_dir: Path, worktree_path: Path) -> bool:
     )
 
 
-def setup_project_worktrees(project_name: str) -> tuple[Path, dict[str, Path]]:
+def _setup_project_worktrees_unlocked(project_name: str) -> tuple[Path, dict[str, Path]]:
     """Initialize workspace/<name> and its four isolated worker worktrees."""
     project_dir = _project_dir(project_name)
     project_dir.mkdir(parents=True, exist_ok=True)
@@ -625,20 +768,24 @@ def setup_project_worktrees(project_name: str) -> tuple[Path, dict[str, Path]]:
 
     if not (project_dir / ".git").exists():
         _must_git(["init", "-b", "main"], project_dir)
-    _must_git(["config", "user.name", "ChatGPTSwarm"], project_dir)
-    _must_git(["config", "user.email", "swarm@local.dev"], project_dir)
-    _ensure_gitignore(project_dir)
 
     code, _, _ = run_git(["rev-parse", "--verify", "HEAD"], project_dir)
-    if code != 0:
+    if code == 0:
+        _require_clean_checkout(project_dir)
+    else:
+        _ensure_gitignore(project_dir)
+        _ensure_git_identity(project_dir, "ChatGPTSwarm", "swarm@local.dev")
         readme = project_dir / "README.md"
         if not readme.exists():
             readme.write_text(
                 f"# {project_name}\n\nProjet développé avec l'espace swarm portable.\n",
                 encoding="utf-8",
             )
+        _unstage_bootstrap_ignored_files(project_dir)
         _must_git(["add", "-A"], project_dir)
         _must_git(["commit", "-m", "chore: initial project bootstrap"], project_dir)
+
+    _ensure_git_identity(project_dir, "ChatGPTSwarm", "swarm@local.dev")
 
     main_branch = _must_git(["branch", "--show-current"], project_dir)
     if not main_branch:
@@ -653,6 +800,8 @@ def setup_project_worktrees(project_name: str) -> tuple[Path, dict[str, Path]]:
         if wt_path.parent != wt_root:
             raise ValueError("Un chemin de worktree sort du répertoire prévu.")
         branch_name = f"agent/{worker}"
+        created_worktree = False
+        created_branch = False
 
         if not _worktree_registered(project_dir, wt_path):
             if wt_path.exists():
@@ -667,25 +816,74 @@ def setup_project_worktrees(project_name: str) -> tuple[Path, dict[str, Path]]:
             )
             if branch_code == 0:
                 _must_git(["worktree", "add", str(wt_path), branch_name], project_dir)
+                created_worktree = True
             else:
                 _must_git(
                     ["worktree", "add", "-b", branch_name, str(wt_path), main_branch],
                     project_dir,
                 )
+                created_worktree = True
+                created_branch = True
 
-        _must_git(["config", "user.name", worker], wt_path)
-        _must_git(["config", "user.email", f"{worker}@local.dev"], wt_path)
+        # A newly created Git worktree checks out gitlinks but leaves their
+        # working directories empty. Initialize those exact revisions before an
+        # agent uses the worktree. Never update submodules in an existing worker:
+        # it may contain in-progress submodule work that must be preserved.
+        if (wt_path / ".gitmodules").is_file():
+            if created_worktree:
+                code, out, err = run_git(
+                    ["submodule", "update", "--init", "--recursive"], wt_path
+                )
+                if code:
+                    remove_code, _, remove_error = run_git(
+                        ["worktree", "remove", "--force", str(wt_path)], project_dir
+                    )
+                    if remove_code == 0 and created_branch:
+                        run_git(["branch", "-D", branch_name], project_dir)
+                    elif remove_code:
+                        raise RuntimeError(
+                            f"Impossible d'initialiser les sous-modules de {wt_path}: "
+                            f"{err or out}. Le nettoyage du nouveau worktree a aussi échoué: "
+                            f"{remove_error}"
+                        )
+                    raise RuntimeError(
+                        f"Impossible d'initialiser les sous-modules de {wt_path} aux révisions "
+                        f"enregistrées dans le dépôt: {err or out}"
+                    )
+            else:
+                code, out, err = run_git(
+                    ["submodule", "status", "--recursive"], wt_path
+                )
+                if code:
+                    raise RuntimeError(
+                        f"Lecture des sous-modules existants de {wt_path} impossible: "
+                        f"{err or out}"
+                    )
+                if any(line.startswith("-") for line in out.splitlines()):
+                    raise RuntimeError(
+                        f"Le worktree existant {wt_path} contient des sous-modules non "
+                        "initialisés. Aucun fichier n'a été modifié; initialise-les "
+                        "manuellement après avoir vérifié leur état."
+                    )
+
         worker_paths[worker] = wt_path
 
     return project_dir, worker_paths
 
 
-def merge_worker_into_main(project_name: str, worker_name: str) -> str:
+def setup_project_worktrees(project_name: str) -> tuple[Path, dict[str, Path]]:
+    """Initialize project worktrees serially to prevent branch races."""
+    validate_project_name(project_name)
+    with project_lock(project_name, "setup"):
+        return _setup_project_worktrees_unlocked(project_name)
+
+
+def _merge_worker_into_main_unlocked(project_name: str, worker_name: str) -> str:
     """Commit a worker's changes, merge them, and fast-forward clean worktrees."""
     if worker_name not in WORKER_NAMES:
         return f"Erreur : worker inconnu {worker_name!r}. Valides : {', '.join(WORKER_NAMES)}"
 
-    project_dir, worker_paths = setup_project_worktrees(project_name)
+    project_dir, worker_paths = _setup_project_worktrees_unlocked(project_name)
     worker_path = worker_paths[worker_name]
     branch_name = f"agent/{worker_name}"
     status = _must_git(["status", "--porcelain"], worker_path)
@@ -726,6 +924,13 @@ def merge_worker_into_main(project_name: str, worker_name: str) -> str:
     )
 
 
+def merge_worker_into_main(project_name: str, worker_name: str) -> str:
+    """Serialize Git mutations for one project while integrating a worker."""
+    validate_project_name(project_name)
+    with project_lock(project_name, "setup"):
+        return _merge_worker_into_main_unlocked(project_name, worker_name)
+
+
 def get_project_git_overview(project_name: str) -> str:
     """Initialize if needed and report the repository and all worker worktrees."""
     project_dir, worker_paths = setup_project_worktrees(project_name)
@@ -754,6 +959,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -768,6 +974,7 @@ from tools.git_worktree import (  # noqa: E402
     WORKSPACE_DIR,
     get_project_git_overview,
     merge_worker_into_main,
+    project_lock,
     setup_project_worktrees,
     validate_project_name,
 )
@@ -964,9 +1171,7 @@ def get_swarm_status(project_name: str) -> str:
     return "\n".join(lines)
 
 
-@mcp.tool()
-def start_autonomous_daemon(project_name: str, max_hours: float | None = None) -> str:
-    """Start the background runner; an empty .env duration means run until stopped."""
+def _start_autonomous_daemon_unlocked(project_name: str, max_hours: float | None = None) -> str:
     validate_project_name(project_name)
     config = load_runtime_config(BASE_DIR)
     effective_hours = config.duration_hours if max_hours is None else max_hours
@@ -1041,13 +1246,74 @@ def start_autonomous_daemon(project_name: str, max_hours: float | None = None) -
     pid_file.write_text(str(proc.pid), encoding="utf-8")
     conn = _get_db()
     try:
-        conn.execute(
-            "UPDATE daemon_runs SET pid = ?, status = 'RUNNING' WHERE run_id = ?",
-            (proc.pid, run_id),
-        )
+        conn.execute("UPDATE daemon_runs SET pid = ? WHERE run_id = ?", (proc.pid, run_id))
         conn.commit()
     finally:
         conn.close()
+
+    startup_deadline = time.monotonic() + 30
+    run_status = "STARTING"
+    while time.monotonic() < startup_deadline:
+        conn = _get_db()
+        try:
+            row = conn.execute(
+                "SELECT status FROM daemon_runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            run_status = row[0] if row else "FAILED"
+        finally:
+            conn.close()
+        if run_status != "STARTING" or proc.poll() is not None:
+            break
+        time.sleep(0.1)
+
+    if run_status == "STARTING":
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=5)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        conn = _get_db()
+        try:
+            conn.execute(
+                "UPDATE daemon_runs SET status = 'FAILED', finished_at = ? "
+                "WHERE run_id = ? AND status = 'STARTING'",
+                (datetime.now().astimezone().isoformat(timespec="seconds"), run_id),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT status FROM daemon_runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            run_status = row[0] if row else "FAILED"
+        finally:
+            conn.close()
+
+    if run_status != "RUNNING" or proc.poll() is not None:
+        # A short deadline or startup failure can finish before start returns.
+        # Keep the terminal outcome and remove only this run's stale PID.
+        if pid_file.exists() and pid_file.read_text(encoding="utf-8").strip() == str(proc.pid):
+            pid_file.unlink(missing_ok=True)
+        conn = _get_db()
+        try:
+            conn.execute(
+                "UPDATE daemon_runs SET status = 'FAILED', finished_at = ? "
+                "WHERE run_id = ? AND status IN ('STARTING', 'RUNNING') AND ? IS NOT NULL",
+                (datetime.now().astimezone().isoformat(timespec="seconds"), run_id, proc.poll()),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT status FROM daemon_runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            run_status = row[0] if row else "FAILED"
+        finally:
+            conn.close()
+        return (
+            f"Le démon de '{project_name}' s'est terminé pendant le démarrage "
+            f"({run_status}). Journal : {log_file}"
+        )
     duration_text = "sans échéance; arrêt manuel requis" if effective_hours is None else f"maximum {effective_hours:g} h"
     return (
         f"Démon démarré pour '{project_name}' (PID {proc.pid}, {duration_text}).\n"
@@ -1056,8 +1322,14 @@ def start_autonomous_daemon(project_name: str, max_hours: float | None = None) -
 
 
 @mcp.tool()
-def stop_autonomous_daemon(project_name: str) -> str:
-    """Stop the project's autonomous runner process group."""
+def start_autonomous_daemon(project_name: str, max_hours: float | None = None) -> str:
+    """Start one runner per project; an empty .env duration runs until stopped."""
+    validate_project_name(project_name)
+    with project_lock(project_name, "daemon"):
+        return _start_autonomous_daemon_unlocked(project_name, max_hours)
+
+
+def _stop_autonomous_daemon_unlocked(project_name: str) -> str:
     validate_project_name(project_name)
     pid_file = STATE_DIR / f"{project_name}.pid"
     if not pid_file.exists():
@@ -1092,6 +1364,14 @@ def stop_autonomous_daemon(project_name: str) -> str:
         finally:
             conn.close()
         return f"Démon déjà arrêté ({exc}); fichier PID nettoyé."
+
+
+@mcp.tool()
+def stop_autonomous_daemon(project_name: str) -> str:
+    """Stop the project's autonomous runner process group."""
+    validate_project_name(project_name)
+    with project_lock(project_name, "daemon"):
+        return _stop_autonomous_daemon_unlocked(project_name)
 
 
 if __name__ == "__main__":
@@ -1267,9 +1547,11 @@ def main() -> None:
             if duration_hours is not None
             else None
         )
+        # Publish readiness only after signal handlers are installed. The MCP
+        # start call waits for this state before exposing a stoppable PID.
+        _set_run_state(run_id, "RUNNING")
         project_dir, _ = setup_project_worktrees(args.project)
         codex, env = _codex_environment()
-        _set_run_state(run_id, "RUNNING")
         limit_text = deadline.isoformat() if deadline else "aucune échéance"
         print(
             f"[{datetime.now().astimezone().isoformat()}] Démon lancé pour {args.project!r}; "
@@ -1385,10 +1667,21 @@ if [[ ! "$PROJECT_NAME" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$ || "$PROJECT_NAME"
 fi
 
 TARGET_DIR="$SCRIPT_DIR/workspace/$PROJECT_NAME"
+TARGET_HAS_PROJECT_CONTENT=false
+if [[ -d "$TARGET_DIR" ]]; then
+  for entry in "$TARGET_DIR"/* "$TARGET_DIR"/.[!.]*; do
+    [[ -e "$entry" ]] || continue
+    entry_name="${entry##*/}"
+    [[ "$entry_name" == ".git" || "$entry_name" == ".gitignore" ]] && continue
+    TARGET_HAS_PROJECT_CONTENT=true
+    break
+  done
+fi
 mkdir -p "$TARGET_DIR"
 
 if [[ ! -f "$TARGET_DIR/CAHIER_DES_CHARGES.md" ]]; then
-  cat << 'EOF' > "$TARGET_DIR/CAHIER_DES_CHARGES.md"
+  if [[ "$TARGET_HAS_PROJECT_CONTENT" == false ]]; then
+    cat << 'EOF' > "$TARGET_DIR/CAHIER_DES_CHARGES.md"
 # Cahier des Charges du Projet
 
 ## 1. Vision et Objectif du Site Web
@@ -1408,14 +1701,21 @@ Décrire ici le concept du site, les utilisateurs cibles et les fonctionnalités
 - Compilation et build sans erreur.
 - Suite de tests automatisés fonctionnelle et passante à 100 %.
 EOF
+  else
+    echo "Projet existant sans CAHIER_DES_CHARGES.md : aucun document de cadrage ajouté."
+  fi
 fi
 
 "$SCRIPT_DIR/.venv/bin/python" -c 'import sys; from tools.git_worktree import setup_project_worktrees; setup_project_worktrees(sys.argv[1])' "$PROJECT_NAME"
 
 echo "Projet '$PROJECT_NAME' prêt dans : $TARGET_DIR"
-echo "1. Édite $TARGET_DIR/CAHIER_DES_CHARGES.md"
-echo "2. Depuis la racine du portable, lance './codex.sh' et demande :"
-echo "   « Développe le projet $PROJECT_NAME en suivant le cahier des charges. »"
+if [[ -f "$TARGET_DIR/CAHIER_DES_CHARGES.md" ]]; then
+  echo "1. Édite $TARGET_DIR/CAHIER_DES_CHARGES.md"
+  echo "2. Depuis la racine du portable, lance './codex.sh' et demande :"
+  echo "   « Développe le projet $PROJECT_NAME en suivant le cahier des charges. »"
+else
+  echo "Depuis la racine du portable, lance './codex.sh' et demande le développement de $PROJECT_NAME en suivant sa documentation existante."
+fi
 ```
 
 ---

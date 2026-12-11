@@ -8,3 +8,5 @@ state/*.db-*
 state/*.pid
 state/*.log
 workspace/.worktrees/
+/workspace/*
+!/workspace/.gitkeep
