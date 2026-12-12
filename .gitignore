@@ -6,7 +6,9 @@ __pycache__/
 state/*.db
 state/*.db-*
 state/*.pid
+state/*.pid.tmp
 state/*.log
+state/*.log.*
 workspace/.worktrees/
 /workspace/*
 !/workspace/.gitkeep
