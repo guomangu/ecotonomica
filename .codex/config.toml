@@ -10,6 +10,13 @@ max_depth = 2
 
 [mcp_servers.swarm_tools]
 command = "bash"
-args = ["-c", "exec \"$(pwd)/.venv/bin/python\" \"$(pwd)/tools/swarm_mcp.py\""]
+args = ["-c", '''
+runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export XDG_RUNTIME_DIR="$runtime_dir"
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "$runtime_dir/bus" ]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus"
+fi
+exec "$(pwd)/.venv/bin/python" "$(pwd)/tools/swarm_mcp.py"
+''']
 # Autorise les outils du serveur MCP local swarm_tools pour le travail autonome demandé.
 default_tools_approval_mode = "approve"
