@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sqlite3
 import stat
 import subprocess
@@ -93,6 +94,25 @@ class DaemonStatusTests(unittest.TestCase):
         self.assertIn("unité systemd désactivée", report)
         self.assertNotIn("INTERRUPTED (dernier PID terminé", report)
         self.assertEqual(status, "STOPPED")
+
+
+class SystemdEnvironmentTests(unittest.TestCase):
+    def test_systemctl_supplies_user_bus_when_mcp_environment_omits_it(self) -> None:
+        runtime_directory = Path(f"/run/user/{os.getuid()}")
+        bus = runtime_directory / "bus"
+        if not runtime_directory.is_dir() or not bus.exists():
+            self.skipTest("bus systemd utilisateur absent")
+
+        completed = subprocess.CompletedProcess(["systemctl"], 0, "", "")
+        with (
+            patch.dict(os.environ, {"XDG_RUNTIME_DIR": "", "DBUS_SESSION_BUS_ADDRESS": ""}),
+            patch.object(daemon_service.subprocess, "run", return_value=completed) as run,
+        ):
+            daemon_service.systemctl("show", "default.target")
+
+        environment = run.call_args.kwargs["env"]
+        self.assertEqual(environment["XDG_RUNTIME_DIR"], str(runtime_directory))
+        self.assertEqual(environment["DBUS_SESSION_BUS_ADDRESS"], f"unix:path={bus}")
 
 
 class BlockedObjectiveTests(unittest.TestCase):

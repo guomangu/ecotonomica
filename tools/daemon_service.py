@@ -129,6 +129,13 @@ def systemctl(*arguments: str, timeout: float = 30) -> subprocess.CompletedProce
     executable = shutil.which("systemctl")
     if not executable:
         raise RuntimeError("systemctl est introuvable; le démon continu exige systemd utilisateur.")
+    environment = os.environ.copy()
+    runtime_directory = environment.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    if not environment.get("XDG_RUNTIME_DIR") and Path(runtime_directory).is_dir():
+        environment["XDG_RUNTIME_DIR"] = runtime_directory
+    bus = Path(runtime_directory) / "bus"
+    if not environment.get("DBUS_SESSION_BUS_ADDRESS") and bus.exists():
+        environment["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={bus}"
     try:
         return subprocess.run(
             [executable, "--user", *arguments],
@@ -136,6 +143,7 @@ def systemctl(*arguments: str, timeout: float = 30) -> subprocess.CompletedProce
             text=True,
             check=False,
             timeout=timeout,
+            env=environment,
         )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"systemctl --user {arguments[0]} a dépassé {timeout:g} s.") from exc

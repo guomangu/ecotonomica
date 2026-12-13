@@ -11,6 +11,7 @@ La cause de l’arrêt des sous-agents est identifiable : en mode visible, Codex
 - Après la fin du cycle visible en cours, lancer le démon systemd utilisateur sans échéance pour `guuu`. `Restart=on-failure`, l’activation au démarrage, `Linger=yes` et l’inhibition de veille gardent ce processus hors du cycle de vie de l’application ChatGPT.
 - Ne jamais faire tourner le démon et l’orchestration visible en même temps pour le même projet. ChatGPT peut consulter l’instantané persistant avec `get_swarm_status` et `get_swarm_activity`; les enfants CLI détachés ne deviennent pas des sous-agents natifs du panneau ChatGPT.
 - `get_swarm_status` traitait à tort un PID historique comme une interruption même quand la base enregistrait déjà un arrêt volontaire. Il respecte désormais l’état terminal enregistré et signale aussi si l’unité systemd est désactivée. Une régression couvre ce cas.
+- Le serveur MCP pouvait démarrer sans `XDG_RUNTIME_DIR` ni `DBUS_SESSION_BUS_ADDRESS`; `systemctl --user` échouait alors malgré un bus utilisateur disponible. Le lanceur déduit maintenant ces deux valeurs depuis `/run/user/<uid>/bus` quand elles manquent, avec une régression simulée.
 - Le CLI média reçoit aussi une régression pour un second `Ctrl-C` pendant la confirmation de l’arrêt du scope : le verrou doit rester détenu jusqu’à confirmation de l’inactivité. Le plafond média configuré reste à 30 %.
 
 ## Limites de l’enquête
