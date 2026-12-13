@@ -41,7 +41,7 @@ def status(config: RuntimeConfig) -> str:
     if not config.anythingllm_base_url:
         missing.append("ANYTHINGLLM_BASE_URL")
     if not config.anythingllm_api_key:
-        missing.append("ANYTHINGLLM_API_KEY")
+        missing.append("ANYTHINGLLM_DEVELOPER_API_KEY")
     if missing:
         return (
             "AnythingLLM non configuré : renseigne " + ", ".join(missing)

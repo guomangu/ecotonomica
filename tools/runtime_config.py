@@ -120,7 +120,7 @@ def load_runtime_config(root: Path) -> RuntimeConfig:
         "SWARM_IDLE_PAUSE_SECONDS",
         "SWARM_BENCHMARK_REPOSITORIES",
         "ANYTHINGLLM_BASE_URL",
-        "ANYTHINGLLM_API_KEY",
+        "ANYTHINGLLM_DEVELOPER_API_KEY",
         "ANYTHINGLLM_WORKSPACE_SLUG",
         "ANYTHINGLLM_TIMEOUT_SECONDS",
         "ANYTHINGLLM_AGENT_WEB_ENABLED",
@@ -169,9 +169,9 @@ def load_runtime_config(root: Path) -> RuntimeConfig:
         workspace_slug = values.get("ANYTHINGLLM_WORKSPACE_SLUG", "research").strip()
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", workspace_slug):
             raise ValueError("ANYTHINGLLM_WORKSPACE_SLUG contient des caractères invalides.")
-        api_key = values.get("ANYTHINGLLM_API_KEY", "").strip()
+        api_key = values.get("ANYTHINGLLM_DEVELOPER_API_KEY", "").strip()
         if any(ord(char) < 32 or ord(char) == 127 for char in api_key):
-            raise ValueError("ANYTHINGLLM_API_KEY contient des caractères de contrôle.")
+            raise ValueError("ANYTHINGLLM_DEVELOPER_API_KEY contient des caractères de contrôle.")
         timeout = _float_value(values, "ANYTHINGLLM_TIMEOUT_SECONDS", 90)
         if not 5 <= timeout <= 300:
             raise ValueError("ANYTHINGLLM_TIMEOUT_SECONDS doit être compris entre 5 et 300.")
