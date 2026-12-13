@@ -47,6 +47,54 @@ class SystemdUnitTests(unittest.TestCase):
             daemon_service._quote_unit_argument("bad\npath")
 
 
+class DaemonStatusTests(unittest.TestCase):
+    def test_intentionally_stopped_run_is_not_reported_as_interrupted(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = root / "state"
+            service = {
+                "LoadState": "loaded",
+                "UnitFileState": "disabled",
+                "ActiveState": "inactive",
+                "SubState": "dead",
+            }
+            with (
+                patch.object(swarm_mcp, "STATE_DIR", state),
+                patch.object(swarm_mcp, "DB_PATH", state / "swarm.db"),
+                patch.object(swarm_mcp, "unit_properties", return_value=service),
+            ):
+                conn = swarm_mcp._get_db()
+                conn.execute(
+                    "INSERT INTO daemon_runs "
+                    "(run_id, project_name, pid, started_at, finished_at, status, exit_reason) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        "run-stopped",
+                        "example",
+                        99999999,
+                        "2026-12-13T00:00:00+01:00",
+                        "2026-12-13T00:01:00+01:00",
+                        "STOPPED",
+                        "arrêt volontaire",
+                    ),
+                )
+                conn.commit()
+                conn.close()
+
+                report = swarm_mcp.get_swarm_status("example")
+
+                conn = swarm_mcp._get_db()
+                status = conn.execute(
+                    "SELECT status FROM daemon_runs WHERE run_id = ?", ("run-stopped",)
+                ).fetchone()[0]
+                conn.close()
+
+        self.assertIn("Démon : STOPPED", report)
+        self.assertIn("unité systemd désactivée", report)
+        self.assertNotIn("INTERRUPTED (dernier PID terminé", report)
+        self.assertEqual(status, "STOPPED")
+
+
 class BlockedObjectiveTests(unittest.TestCase):
     def test_blocked_status_requires_a_resume_condition_and_uses_distinct_checkbox(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

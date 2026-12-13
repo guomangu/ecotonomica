@@ -292,7 +292,7 @@ def get_swarm_status(project_name: str) -> str:
                 conn.close()
             pid_file.write_text(str(pid), encoding="utf-8")
             os.chmod(pid_file, 0o600)
-    elif run and run[1]:
+    elif run and run[5] in {"STARTING", "RUNNING", "STOPPING", "RESTARTING"} and run[1]:
         try:
             pid = int(run[1])
             if not _is_runner_process(pid, project_name):
@@ -342,6 +342,15 @@ def get_swarm_status(project_name: str) -> str:
             daemon_status += f"; {run[9]} démarrage(s)"
         if run[10] is not None:
             daemon_status += f"; dernier cycle : {run[10]}"
+
+    if not service_active:
+        unit_state = service.get("UnitFileState") if service else None
+        if unit_state == "disabled":
+            daemon_status += "; unité systemd désactivée"
+        elif unit_state == "enabled":
+            daemon_status += "; unité systemd activée mais arrêtée"
+        elif unit_state == "masked":
+            daemon_status += "; unité systemd masquée"
 
     lines = [f"=== SWARM {project_name} ===", f"Démon : {daemon_status}", "\nJalons :"]
     if not rows:

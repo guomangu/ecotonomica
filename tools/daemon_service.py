@@ -240,6 +240,7 @@ def unit_properties(project_name: str) -> dict[str, str] | None:
             "show",
             unit_name(project_name),
             "--property=LoadState",
+            "--property=UnitFileState",
             "--property=ActiveState",
             "--property=SubState",
             "--property=MainPID",
