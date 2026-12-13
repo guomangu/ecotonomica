@@ -29,6 +29,9 @@ from tools.git_worktree import (  # noqa: E402
     validate_project_name,
 )
 from tools.runtime_config import load_runtime_config  # noqa: E402
+from tools.anythingllm import configured as anythingllm_configured  # noqa: E402
+from tools.anythingllm import research as anythingllm_research_query  # noqa: E402
+from tools.anythingllm import status as anythingllm_configuration_status  # noqa: E402
 from tools.swarm_telemetry import git_activity_counts  # noqa: E402
 from tools.daemon_service import (  # noqa: E402
     install_unit,
@@ -46,6 +49,22 @@ STATE_DIR = BASE_DIR / "state"
 DB_PATH = STATE_DIR / "swarm.db"
 VALID_STATUSES = {"PENDING", "IN_PROGRESS", "BLOCKED", "DONE", "FAILED"}
 mcp = FastMCP("swarm_tools")
+
+
+@mcp.tool()
+def anythingllm_status() -> str:
+    """Show whether the optional AnythingLLM research connection is configured; never reveals its API key."""
+    config = load_runtime_config(BASE_DIR)
+    return anythingllm_configuration_status(config)
+
+
+@mcp.tool()
+def anythingllm_research(query: str, scope: str = "knowledge") -> str:
+    """Retrieve AnythingLLM RAG context; use scope='web' only with audited read-only agent skills."""
+    config = load_runtime_config(BASE_DIR)
+    if scope == "web" and not anythingllm_configured(config):
+        return anythingllm_configuration_status(config)
+    return anythingllm_research_query(config, query, scope)
 
 
 def _get_db() -> sqlite3.Connection:

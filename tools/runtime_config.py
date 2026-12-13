@@ -6,6 +6,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 _MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 _ALLOWED_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
@@ -23,6 +24,12 @@ class RuntimeConfig:
     failure_pause_seconds: float
     idle_pause_seconds: float
     benchmark_repositories: tuple[str, ...]
+    anythingllm_base_url: str
+    anythingllm_api_key: str
+    anythingllm_workspace_slug: str
+    anythingllm_timeout_seconds: float
+    anythingllm_agent_web_enabled: bool
+    anythingllm_config_error: str
 
 
 def _read_env_file(path: Path) -> dict[str, str]:
@@ -64,6 +71,40 @@ def _float_value(values: dict[str, str], key: str, default: float) -> float:
     return number
 
 
+def _boolean_value(values: dict[str, str], key: str, default: bool) -> bool:
+    raw = values.get(key, str(default)).strip().lower()
+    if raw not in {"true", "false", "1", "0", "yes", "no"}:
+        raise ValueError(f"{key} doit valoir true ou false.")
+    return raw in {"true", "1", "yes"}
+
+
+def _anythingllm_base_url(raw: str) -> str:
+    value = raw.strip().rstrip("/")
+    if not value:
+        return ""
+    try:
+        parsed = urlsplit(value)
+    except ValueError as exc:
+        raise ValueError("ANYTHINGLLM_BASE_URL doit être une URL HTTP(S) valide sans identifiants.") from exc
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or any(ord(char) < 33 or ord(char) == 127 for char in value)
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("ANYTHINGLLM_BASE_URL doit être une URL HTTP(S) valide sans identifiants.")
+    try:
+        parsed.port
+    except ValueError as exc:
+        raise ValueError("ANYTHINGLLM_BASE_URL contient un port invalide.") from exc
+    if parsed.scheme == "http" and parsed.hostname.lower() not in {"localhost", "127.0.0.1", "::1"}:
+        raise ValueError("ANYTHINGLLM_BASE_URL doit utiliser HTTPS hors de la machine locale.")
+    return value
+
+
 def load_runtime_config(root: Path) -> RuntimeConfig:
     """Load a non-executable .env file; real process variables take precedence."""
     values = _read_env_file(root / ".env")
@@ -78,6 +119,11 @@ def load_runtime_config(root: Path) -> RuntimeConfig:
         "SWARM_FAILURE_PAUSE_SECONDS",
         "SWARM_IDLE_PAUSE_SECONDS",
         "SWARM_BENCHMARK_REPOSITORIES",
+        "ANYTHINGLLM_BASE_URL",
+        "ANYTHINGLLM_API_KEY",
+        "ANYTHINGLLM_WORKSPACE_SLUG",
+        "ANYTHINGLLM_TIMEOUT_SECONDS",
+        "ANYTHINGLLM_AGENT_WEB_ENABLED",
     }
     values.update({key: os.environ[key] for key in keys if key in os.environ})
 
@@ -118,6 +164,27 @@ def load_runtime_config(root: Path) -> RuntimeConfig:
         for repo in values.get("SWARM_BENCHMARK_REPOSITORIES", "").split(",")
         if repo.strip()
     )
+    anythingllm_error = ""
+    try:
+        workspace_slug = values.get("ANYTHINGLLM_WORKSPACE_SLUG", "research").strip()
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", workspace_slug):
+            raise ValueError("ANYTHINGLLM_WORKSPACE_SLUG contient des caractères invalides.")
+        api_key = values.get("ANYTHINGLLM_API_KEY", "").strip()
+        if any(ord(char) < 32 or ord(char) == 127 for char in api_key):
+            raise ValueError("ANYTHINGLLM_API_KEY contient des caractères de contrôle.")
+        timeout = _float_value(values, "ANYTHINGLLM_TIMEOUT_SECONDS", 90)
+        if not 5 <= timeout <= 300:
+            raise ValueError("ANYTHINGLLM_TIMEOUT_SECONDS doit être compris entre 5 et 300.")
+        base_url = _anythingllm_base_url(values.get("ANYTHINGLLM_BASE_URL", ""))
+        agent_web_enabled = _boolean_value(values, "ANYTHINGLLM_AGENT_WEB_ENABLED", False)
+    except ValueError as exc:
+        # A bad optional connector setting must never disable the core swarm tools.
+        anythingllm_error = str(exc)
+        base_url = ""
+        api_key = ""
+        workspace_slug = "research"
+        timeout = 90
+        agent_web_enabled = False
     return RuntimeConfig(
         model=model,
         reasoning_effort=effort,
@@ -129,6 +196,12 @@ def load_runtime_config(root: Path) -> RuntimeConfig:
         failure_pause_seconds=_float_value(values, "SWARM_FAILURE_PAUSE_SECONDS", 30),
         idle_pause_seconds=_float_value(values, "SWARM_IDLE_PAUSE_SECONDS", 3600),
         benchmark_repositories=repos,
+        anythingllm_base_url=base_url,
+        anythingllm_api_key=api_key,
+        anythingllm_workspace_slug=workspace_slug,
+        anythingllm_timeout_seconds=timeout,
+        anythingllm_agent_web_enabled=agent_web_enabled,
+        anythingllm_config_error=anythingllm_error,
     )
 
 

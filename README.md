@@ -18,6 +18,14 @@ Le fichier `.env` à la racine est local et ignoré par Git. Il règle le modèl
 
 `SWARM_DURATION_HOURS` ne s'applique qu'au démon détaché. Une durée comme `48` fixe sa durée, et une durée explicite passée au lancement prime sur `.env`. Une durée vide signifie que le démon continue jusqu'à son arrêt explicite. Ces réglages ne lancent pas le démon et ne changent pas le comportement d'un fil visible.
 
+## Recherche avec AnythingLLM
+
+Le serveur MCP fournit `anythingllm_status` et `anythingllm_research`. Le premier vérifie la configuration sans afficher la clé API; le second récupère le contexte depuis un espace AnythingLLM. La recherche RAG (`scope="knowledge"`) interroge directement l'index vectoriel et n'envoie que le texte de la demande, jamais des fichiers ou le code du projet. Si la connexion n'est pas configurée, les autres outils MCP continuent de fonctionner.
+
+Dans AnythingLLM, configure un espace (par défaut `research`), un modèle et un embedder, puis crée une clé Developer API dans les réglages. Reporte le serveur, la clé et le slug dans `.env` à la racine; garde la clé hors de Git. Si la version installée le permet, limite aussi la clé à la portée de chat et à cet espace. `ANYTHINGLLM_BASE_URL` accepte HTTP sur loopback ou HTTPS pour un serveur distant. Le lanceur lit `.env` sans l'exécuter.
+
+La recherche web AnythingLLM utilise son mode agent et les compétences activées dans cet espace. Elle reste désactivée par défaut; n'active `ANYTHINGLLM_AGENT_WEB_ENABLED=true` qu'après avoir limité l'espace à RAG, Web-Browsing et Web-Scraping en lecture seule. AnythingLLM permet aussi des compétences personnalisées capables d'exécuter du code ou des commandes système : n'active aucune compétence non auditée. Le mode web peut être conservé dans l'historique AnythingLLM; n'y transmets que des requêtes non sensibles. Pour les informations récentes, le modèle vérifie les sources primaires avec la recherche web native de Codex; BrowserOS Neo reste destiné à l'inspection interactive des pages.
+
 ## Suivre l'activité dans l'interface
 
 Dans l'application ChatGPT, sélectionne Codex en mode **Local** et ouvre le dossier racine qui contient `AGENTS.md`, `.codex/config.toml` et `tools/swarm_mcp.py`. Après avoir approuvé la configuration, utilise cette racine pour tous les projets gérés par le framework. Crée un fil local distinct par projet cible (`workspace/<nom>`), puis demande le développement dans ce fil. La délégation doit réellement être lancée depuis le fil pour que l'activité des sous-agents y apparaisse. L'application expose les sous-agents actifs et terminés du fil; bascule vers le fil concerné pour suivre un autre projet. Elle ne reporte pas les agents d'un autre fil dans la conversation courante. Consulte le [guide officiel des sous-agents](https://learn.chatgpt.com/docs/agent-configuration/subagents) et le [guide des environnements Codex](https://learn.chatgpt.com/docs/environments/modes).
