@@ -466,6 +466,10 @@ def _cycle_prompt(
         )
     return (
         f"Cycle autonome #{cycle} pour `{project_name}` situé dans `{project_dir}`.\n"
+        "Ce processus est le démon systemd détaché déjà autorisé pour continuer indépendamment de ChatGPT. "
+        "Les consignes destinées à l'orchestrateur visible ne s'appliquent pas à ce cycle. Ne déduis pas "
+        "une demande d'arrêt du fait que ChatGPT est ouvert; n'appelle pas `stop_autonomous_daemon` et ne "
+        "lance pas un second orchestrateur visible. Continue ce cycle et laisse systemd superviser les suivants.\n"
         f"1. Lis CAHIER_DES_CHARGES.md, ROADMAP.md, l'état Git et le code du projet. {objective_step} {blocked_step}\n"
         f"2. {benchmark_hint} Utilise aussi workspace/{project_name}/BENCHMARKS.md s'il existe.\n"
         "3. Pour toute idée concurrente, adapte le concept au projet, n'importe pas de code, "

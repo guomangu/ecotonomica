@@ -236,6 +236,22 @@ class BlockedObjectiveTests(unittest.TestCase):
         self.assertIn("une facette utile et indépendante", prompt)
         self.assertIn("ne pose pas de question", prompt.lower())
 
+    def test_detached_cycle_does_not_stop_when_chatgpt_is_open(self) -> None:
+        prompt = autonomous_runner._cycle_prompt(
+            "example",
+            Path("workspace/example"),
+            1,
+            [("Useful work", "PENDING", "Continue autonomously.")],
+            [],
+            (),
+            False,
+        )
+
+        self.assertIn("démon systemd détaché", prompt)
+        self.assertIn("Ne déduis pas une demande d'arrêt du fait que ChatGPT est ouvert", prompt)
+        self.assertIn("n'appelle pas `stop_autonomous_daemon`", prompt)
+        self.assertIn("ne lance pas un second orchestrateur visible", prompt)
+
 
 class StatePrivacyTests(unittest.TestCase):
     def test_runner_secures_state_directory_and_regular_files(self) -> None:
