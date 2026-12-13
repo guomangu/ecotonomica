@@ -17,3 +17,7 @@ La cause de l’arrêt des sous-agents est identifiable : en mode visible, Codex
 ## Limites de l’enquête
 
 Les journaux locaux permettent de relier la fin du scope à l’arrêt des processus enfants, mais pas de déterminer pourquoi l’application ChatGPT a redémarré. Aucun dump, rapport Crashpad, événement OOM ou trace de crash exploitable n’était disponible. Les autres installations de développement ont été inspectées en lecture seule; aucune n’a été modifiée dans cet audit.
+
+## État de la mise en service
+
+La configuration D-Bus corrigée passe son essai isolé, mais les démarrages du service pendant cette session se sont arrêtés après environ 13 à 15 secondes avec `SIGTERM`; l’unité est revenue à l’état désactivé. La surveillance D-Bus n’a pas identifié le demandeur de l’arrêt. Le processus MCP utilisé par ce fil était lancé avec l’ancienne configuration et sa connexion s’est fermée après son redémarrage ciblé. **Le démon n’est donc pas confirmé actif en continu.** Il faut recharger la connexion MCP avec la nouvelle configuration, redémarrer le démon par `start_autonomous_daemon`, puis confirmer qu’il reste actif et activé au démarrage avant de déclarer la fiabilisation opérationnelle.
