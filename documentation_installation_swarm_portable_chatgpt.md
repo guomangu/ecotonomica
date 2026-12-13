@@ -200,7 +200,16 @@ max_depth = 2
 
 [mcp_servers.swarm_tools]
 command = "bash"
-args = ["-c", "exec \"$(pwd)/.venv/bin/python\" \"$(pwd)/tools/swarm_mcp.py\""]
+args = ["-c", '''
+runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export XDG_RUNTIME_DIR="$runtime_dir"
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "$runtime_dir/bus" ]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus"
+fi
+python_bin="$(pwd)/.venv/bin/python"
+"$python_bin" "$(pwd)/tools/anythingllm_bootstrap.py" || echo "AnythingLLM : initialisation ignorée; le MCP continue." >&2
+exec "$python_bin" "$(pwd)/tools/swarm_mcp.py"
+''']
 # Autorise les outils du serveur MCP local swarm_tools pour le travail autonome demandé.
 default_tools_approval_mode = "approve"
 ```
@@ -327,9 +336,10 @@ SWARM_IDLE_PAUSE_SECONDS=3600
 # Facultatif : dépôts à comparer, séparés par des virgules.
 SWARM_BENCHMARK_REPOSITORIES=
 
-# AnythingLLM : récupération de contexte RAG depuis un espace de recherche.
-# Crée une clé Developer API dans les réglages AnythingLLM, puis configure l'espace.
-# Ce jeton protège l'API locale; ce n'est pas une clé de fournisseur de recherche.
+# AnythingLLM (facultatif) : récupération de contexte RAG depuis un espace de recherche.
+# La première clé Developer API doit être créée par un administrateur dans AnythingLLM.
+# Au démarrage MCP, le framework vérifie la clé et crée l'espace s'il manque et si la portée le permet.
+# Ce jeton protège l'API; ce n'est pas une clé de fournisseur de recherche.
 ANYTHINGLLM_BASE_URL=http://127.0.0.1:3001
 ANYTHINGLLM_DEVELOPER_API_KEY=
 ANYTHINGLLM_WORKSPACE_SLUG=research
@@ -340,7 +350,7 @@ ANYTHINGLLM_TIMEOUT_SECONDS=90
 ANYTHINGLLM_AGENT_WEB_ENABLED=false
 ```
 
-Pour AnythingLLM, crée un workspace (slug `research` par défaut), configure son modèle et son embedder, puis génère une clé Developer API dans les réglages. Renseigne cette clé uniquement dans `.env`; elle n’est jamais imprimée par les outils. La recherche RAG est disponible avec `scope="knowledge"`. La recherche web agentique reste désactivée; ne l’active qu’après avoir limité les compétences au RAG, à Web-Browsing et Web-Scraping en lecture seule.
+AnythingLLM Desktop peut fonctionner en local sans compte utilisateur; la première clé Developer API doit néanmoins être créée par un administrateur dans l'application. Renseigne-la une fois dans `ANYTHINGLLM_DEVELOPER_API_KEY` dans `.env`; au démarrage MCP, le framework vérifie la clé et crée l'espace `research` s'il manque et si la portée `workspace` l'autorise. Une clé limitée à un espace existant peut être utilisée sans droit de création. Le connecteur ne bloque jamais le serveur MCP si AnythingLLM est indisponible. Si tu ne veux pas de compte, de jeton ou de service supplémentaire, laisse AnythingLLM désactivé et utilise la recherche web native de Codex, activée par défaut via `SWARM_WEB_SEARCH=true`. Configure aussi un modèle et un embedder dans AnythingLLM pour indexer des sources. La recherche RAG est disponible avec `scope="knowledge"`. La recherche web agentique reste désactivée; ne l’active qu’après avoir limité les compétences au RAG, à Web-Browsing et Web-Scraping en lecture seule.
 
 ### 4.5 tools/runtime_config.py
 
@@ -2398,6 +2408,175 @@ if __name__ == "__main__":
 ```
 
 ---
+
+
+### 5.4 Fichier `tools/anythingllm_bootstrap.py` (Initialisation automatique au démarrage MCP)
+
+Ce script valide le jeton et crée l'espace configuré s'il manque et si la portée Developer API le permet. Il n'affiche jamais le jeton, bloque les redirections et n'empêche pas le serveur MCP de démarrer en cas d'indisponibilité. La clé initiale doit être créée par un administrateur dans AnythingLLM.
+
+```python
+from __future__ import annotations
+
+import json
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from tools.runtime_config import RuntimeConfig, load_runtime_config  # noqa: E402
+
+_MAX_RESPONSE_BYTES = 64 * 1024
+_STARTUP_TIMEOUT_SECONDS = 4
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never forward the configured API bearer token to a redirect target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        return None
+
+
+def _request(
+    config: RuntimeConfig,
+    suffix: str,
+    *,
+    method: str = "GET",
+    body: dict[str, Any] | None = None,
+) -> tuple[int, dict[str, Any] | None]:
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    request = urllib.request.Request(
+        config.anythingllm_base_url + suffix,
+        data=data,
+        headers={
+            "Authorization": f"Bearer {config.anythingllm_api_key}",
+            "Accept": "application/json",
+            **({"Content-Type": "application/json"} if data is not None else {}),
+        },
+        method=method,
+    )
+    opener = urllib.request.build_opener(_NoRedirect())
+    try:
+        with opener.open(request, timeout=_STARTUP_TIMEOUT_SECONDS) as response:
+            payload = response.read(_MAX_RESPONSE_BYTES + 1)
+            status = response.status
+    except urllib.error.HTTPError as exc:
+        return exc.code, None
+    if len(payload) > _MAX_RESPONSE_BYTES:
+        return status, None
+    try:
+        parsed = json.loads(payload.decode("utf-8")) if payload else {}
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return status, None
+    return status, parsed if isinstance(parsed, dict) else None
+
+
+def _workspace_slug(config: RuntimeConfig) -> str:
+    return urllib.parse.quote(config.anythingllm_workspace_slug, safe="")
+
+
+def _workspace_exists(config: RuntimeConfig) -> bool:
+    status, payload = _request(
+        config,
+        f"/api/v1/workspace/{_workspace_slug(config)}",
+    )
+    return status == 200 and isinstance(payload, dict)
+
+
+def initialize(config: RuntimeConfig) -> str:
+    """Validate the configured instance and create the configured workspace if authorized."""
+    if config.anythingllm_config_error:
+        return "configuration locale invalide; initialisation ignorée"
+    if not config.anythingllm_base_url:
+        return "URL de base absente; connecteur facultatif ignoré"
+    if not config.anythingllm_api_key:
+        return (
+            "jeton Developer API absent; crée-le dans les réglages AnythingLLM puis renseigne "
+            "ANYTHINGLLM_DEVELOPER_API_KEY dans .env"
+        )
+
+    auth_status, auth = _request(config, "/api/v1/auth")
+    if auth_status in {301, 302, 303, 307, 308}:
+        return "redirection bloquée; vérifie l'URL de base"
+    if auth_status in {401, 403}:
+        return "authentification refusée; vérifie le jeton Developer API"
+    if auth_status != 200 or auth is None:
+        return "instance indisponible ou réponse invalide; MCP démarré sans le connecteur"
+    if auth.get("authenticated") is not True:
+        return "authentification refusée; vérifie le jeton Developer API"
+
+    slug = config.anythingllm_workspace_slug
+    allowed_workspaces = auth.get("workspaces")
+    if isinstance(allowed_workspaces, list):
+        slugs = {
+            item.get("slug") for item in allowed_workspaces if isinstance(item, dict)
+        }
+        if slug not in slugs:
+            return (
+                f"le jeton n'est pas limité à l'espace '{slug}'; configure un jeton autorisé "
+                "pour cet espace"
+            )
+        return f"espace '{slug}' prêt (jeton limité à cet espace)"
+
+    workspace_status, _ = _request(
+        config,
+        f"/api/v1/workspace/{_workspace_slug(config)}",
+    )
+    if workspace_status == 200:
+        return f"espace '{slug}' prêt"
+    if workspace_status in {301, 302, 303, 307, 308}:
+        return "redirection bloquée; vérifie l'URL de base"
+    if workspace_status != 404:
+        if workspace_status in {401, 403}:
+            return "le jeton est valide mais ne peut pas lire cet espace"
+        return "instance indisponible ou espace illisible; MCP démarré sans le connecteur"
+
+    scopes = auth.get("scopes")
+    can_create_workspace = scopes is None or (
+        isinstance(scopes, list) and "workspace" in scopes
+    )
+    if not can_create_workspace:
+        return (
+            f"l'espace '{slug}' n'existe pas et le jeton n'a pas la portée workspace; "
+            "crée l'espace ou renouvelle le jeton avec cette portée"
+        )
+
+    create_status, _ = _request(
+        config,
+        "/api/v1/workspace/new",
+        method="POST",
+        body={"name": slug},
+    )
+    if create_status in {200, 201} and _workspace_exists(config):
+        return f"espace '{slug}' créé automatiquement"
+    # A second MCP process may have created the workspace concurrently.
+    if _workspace_exists(config):
+        return f"espace '{slug}' prêt"
+    if create_status in {401, 403}:
+        return "création refusée; le jeton doit avoir la portée workspace"
+    if create_status in {301, 302, 303, 307, 308}:
+        return "redirection bloquée; vérifie l'URL de base"
+    return "création de l'espace impossible; vérifie les droits et la configuration AnythingLLM"
+
+
+def main() -> int:
+    config = load_runtime_config(BASE_DIR)
+    try:
+        result = initialize(config)
+    except (OSError, TimeoutError, urllib.error.URLError, ValueError):
+        result = "instance indisponible; MCP démarré sans le connecteur"
+    print(f"AnythingLLM : {result}.", file=sys.stderr, flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
 
 ## 6. Étape 4 : Démon autonome à durée configurable et Script d'Initialisation
 

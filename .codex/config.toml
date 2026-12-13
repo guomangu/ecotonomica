@@ -16,7 +16,9 @@ export XDG_RUNTIME_DIR="$runtime_dir"
 if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "$runtime_dir/bus" ]; then
   export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus"
 fi
-exec "$(pwd)/.venv/bin/python" "$(pwd)/tools/swarm_mcp.py"
+python_bin="$(pwd)/.venv/bin/python"
+"$python_bin" "$(pwd)/tools/anythingllm_bootstrap.py" || echo "AnythingLLM : initialisation ignorée; le MCP continue." >&2
+exec "$python_bin" "$(pwd)/tools/swarm_mcp.py"
 ''']
 # Autorise les outils du serveur MCP local swarm_tools pour le travail autonome demandé.
 default_tools_approval_mode = "approve"

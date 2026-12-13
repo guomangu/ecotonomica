@@ -68,6 +68,7 @@ files: dict[str, str] = {
     "tools/git_worktree.py": section_block(r"^### 5\.1\b.*$", "python"),
     "tools/anythingllm.py": section_block(r"^### 5\.2\b.*$", "python"),
     "tools/swarm_mcp.py": section_block(r"^### 5\.3\b.*$", "python"),
+    "tools/anythingllm_bootstrap.py": section_block(r"^### 5\.4\b.*$", "python"),
     "daemon/autonomous_runner.py": section_block(r"^### 6\.1\b.*$", "python"),
     "init_project.sh": section_block(r"^### 6\.2\b.*$", "bash"),
     "requirements.txt": "mcp>=1.6.0,<2\n",
