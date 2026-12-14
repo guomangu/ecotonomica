@@ -42,14 +42,15 @@ Utilise `BLOCKED` pour un jalon qui attend une personne ou une dépendance exter
 
 Pour les jalons qui ont une interface web, `qa_mini_orchestrator` effectue une revue UI exploratoire dans BrowserOS Neo quand son MCP est disponible. L'agent réutilise une page déjà ouverte à l'URL du projet; sinon, il crée un seul onglet dédié et le garde pour toutes les itérations de correction. La suite Playwright/automatisée reste la validation reproductible.
 
-BrowserOS Neo est une application et un serveur MCP locaux, distincts de `swarm_tools`. Depuis BrowserOS Neo, ouvre la page MCP, connecte Codex puis redémarre le client. Le serveur MCP est configuré dans le profil utilisateur Codex, pas avec un port supposé dans ce dépôt. `codex mcp list` vérifie que l'entrée existe; vérifie aussi que les outils BrowserOS sont réellement exposés dans la session QA :
+BrowserOS Neo est une application et un serveur MCP locaux, distincts de `swarm_tools`. Le profil utilisateur Codex contient l'entrée MCP; ne fige jamais son URL/port dans ce dépôt. `codex mcp list` vérifie la configuration, tandis que `diagnose` contrôle le processus local, la configuration, la négociation MCP et le catalogue d'outils du serveur :
 
 ```bash
+python3 tools/browseros_neo.py diagnose
 python3 tools/browseros_neo.py status
 python3 tools/browseros_neo.py ensure-running
 ```
 
-La seconde commande réutilise l'instance ouverte, ou lance BrowserOS Neo s'il est fermé. Si l'agent n'expose toujours pas les outils BrowserOS après le lancement, reconnecte BrowserOS depuis sa page MCP et redémarre Codex; le QA marque alors la revue comme bloquée/non exécutée et n'en prétend pas le succès. Sur Linux, l'outil repère le lanceur XDG et peut utiliser le mode extraction de l'AppImage si FUSE empêche son démarrage normal. Si aucun lanceur XDG n'existe, définis `BROWSEROS_NEO_APPIMAGE` vers le binaire AppImage avant `ensure-running`. Consulte la [connexion MCP BrowserOS Neo pour Codex](https://www.browseros.com/codex/) et le [serveur MCP BrowserOS Neo](https://www.browseros.com/mcp/).
+`ensure-running` ne fait qu'ouvrir/réutiliser BrowserOS; il ne recharge pas les outils dans un fil Codex déjà ouvert. Le diagnostic CLI ne peut pas inspecter le registre d'outils du fil actif : le QA doit vérifier cet inventaire dans sa propre session. Si le serveur et son catalogue sont prêts mais que les outils manquent au fil, redémarre Codex puis vérifie un nouveau fil local. Si le nouveau fil ne voit toujours pas les outils, consigne les versions affichées et classe le problème comme une indisponibilité de découverte/attachement MCP côté client; ne répète pas les reconnexions. Le statut d'authentification `unsupported` de `codex mcp list` ne signifie pas que le serveur est hors ligne. BrowserOS documente la prise en charge de plusieurs agents en parallèle avec des groupes d'onglets séparés; la concurrence peut charger le navigateur, mais n'explique pas à elle seule l'absence des outils MCP au chargement du fil. Sur Linux, l'outil repère le lanceur XDG et peut utiliser le mode extraction de l'AppImage si FUSE empêche son démarrage normal. Si aucun lanceur XDG n'existe, définis `BROWSEROS_NEO_APPIMAGE` vers le binaire AppImage avant `ensure-running`. Consulte la [connexion MCP BrowserOS Neo pour Codex](https://www.browseros.com/codex/) et le [serveur MCP BrowserOS Neo](https://www.browseros.com/mcp/).
 
 La revue doit cibler localhost ou staging avec des données et comptes de test. Ne laisse pas l'agent modifier un compte ou un site de production.
 

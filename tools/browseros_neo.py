@@ -1,15 +1,30 @@
 from __future__ import annotations
 
 import argparse
+import http.client
+import ipaddress
+import json
 import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import SplitResult, urlsplit
+
+
+MCP_SERVER_NAME = "browseros-neo"
+MCP_PROTOCOL_VERSION = "2025-03-26"
+MCP_RESPONSE_LIMIT_BYTES = 2 * 1024 * 1024
+REQUIRED_BROWSEROS_TOOLS = frozenset({"name_session", "tabs", "run", "snapshot", "navigate", "act"})
+
+
+class BrowserOsDiagnosticError(RuntimeError):
+    """A safe, user-facing BrowserOS MCP diagnostic failure."""
 
 
 @dataclass(frozen=True)
@@ -239,13 +254,307 @@ def _launch(app: DesktopApp, timeout_seconds: float) -> tuple[int | None, str | 
     return None, f"BrowserOS Neo ne s'est pas lancé ({details})."
 
 
+def _read_codex_mcp_entry() -> tuple[dict[str, object] | None, str | None]:
+    codex = shutil.which("codex")
+    if not codex:
+        return None, "Codex CLI absent du PATH."
+    try:
+        completed = subprocess.run(
+            [codex, "mcp", "list", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None, "Impossible de lire la configuration MCP de Codex."
+    if completed.returncode != 0:
+        return None, "Codex n'a pas pu lister sa configuration MCP."
+    try:
+        entries = json.loads(completed.stdout)
+    except (json.JSONDecodeError, TypeError):
+        return None, "La sortie de configuration MCP de Codex est illisible."
+    if not isinstance(entries, list):
+        return None, "La sortie de configuration MCP de Codex n'est pas une liste."
+    for entry in entries:
+        if isinstance(entry, dict) and entry.get("name") == MCP_SERVER_NAME:
+            return entry, None
+    return None, "L'entrée browseros-neo est absente de la configuration MCP Codex."
+
+
+def _codex_cli_version() -> str | None:
+    codex = shutil.which("codex")
+    if not codex:
+        return None
+    try:
+        completed = subprocess.run(
+            [codex, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    value = (completed.stdout or completed.stderr).strip().splitlines()
+    return value[0][:120] if completed.returncode == 0 and value else None
+
+
+def _local_http_url(entry: dict[str, object]) -> tuple[SplitResult | None, str | None]:
+    if entry.get("enabled") is False:
+        return None, "L'entrée browseros-neo est désactivée dans Codex."
+    transport = entry.get("transport")
+    if not isinstance(transport, dict) or transport.get("type") != "streamable_http":
+        return None, "L'entrée browseros-neo n'utilise pas Streamable HTTP."
+    value = transport.get("url")
+    if not isinstance(value, str):
+        return None, "L'URL MCP browseros-neo est absente."
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        return None, "L'URL MCP browseros-neo est invalide."
+    if (
+        parsed.scheme != "http"
+        or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.fragment
+        or not parsed.path
+    ):
+        return None, "Le diagnostic ne contacte que l'endpoint HTTP local de BrowserOS."
+    if port is not None and not 1 <= port <= 65535:
+        return None, "Le port de l'endpoint MCP browseros-neo est invalide."
+    return parsed, None
+
+
+def _decode_mcp_messages(body: bytes, content_type: str) -> list[dict[str, object]]:
+    if len(body) > MCP_RESPONSE_LIMIT_BYTES:
+        raise BrowserOsDiagnosticError("La réponse MCP dépasse la limite de diagnostic.")
+    text = body.decode("utf-8", errors="replace")
+    if "application/json" in content_type.casefold():
+        try:
+            value = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise BrowserOsDiagnosticError("La réponse JSON-RPC est invalide.") from exc
+        if isinstance(value, dict):
+            return [value]
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, dict)]
+        return []
+
+    messages: list[dict[str, object]] = []
+    data_lines: list[str] = []
+
+    def flush_event() -> None:
+        if not data_lines:
+            return
+        payload = "\n".join(data_lines)
+        data_lines.clear()
+        if not payload:
+            return
+        try:
+            value = json.loads(payload)
+        except json.JSONDecodeError:
+            return
+        if isinstance(value, dict):
+            messages.append(value)
+        elif isinstance(value, list):
+            messages.extend(item for item in value if isinstance(item, dict))
+
+    for line in text.splitlines():
+        if not line:
+            flush_event()
+        elif line.startswith("data:"):
+            data_lines.append(line[5:].lstrip(" "))
+    flush_event()
+    return messages
+
+
+def _read_bounded_response(response: http.client.HTTPResponse) -> bytes:
+    result = bytearray()
+    while len(result) <= MCP_RESPONSE_LIMIT_BYTES:
+        chunk = response.read(min(64 * 1024, MCP_RESPONSE_LIMIT_BYTES + 1 - len(result)))
+        if not chunk:
+            return bytes(result)
+        result.extend(chunk)
+    raise BrowserOsDiagnosticError("La réponse MCP dépasse la limite de diagnostic.")
+
+
+def _mcp_request(
+    connection: http.client.HTTPConnection,
+    target: str,
+    request: dict[str, object],
+    protocol: str,
+    session_id: str | None = None,
+) -> tuple[int, dict[str, str], list[dict[str, object]]]:
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": protocol,
+    }
+    if session_id:
+        headers["Mcp-Session-Id"] = session_id
+    connection.request("POST", target, body=json.dumps(request), headers=headers)
+    response = connection.getresponse()
+    body = _read_bounded_response(response)
+    response_headers = {name.casefold(): value for name, value in response.getheaders()}
+    messages = _decode_mcp_messages(body, response_headers.get("content-type", ""))
+    return response.status, response_headers, messages
+
+
+def _rpc_result(messages: list[dict[str, object]], request_id: int) -> dict[str, object]:
+    message = next((item for item in messages if item.get("id") == request_id), None)
+    if not isinstance(message, dict):
+        raise BrowserOsDiagnosticError("Le serveur MCP n'a pas répondu à la requête.")
+    error = message.get("error")
+    if isinstance(error, dict):
+        # Do not echo raw server messages; they can contain endpoint details.
+        raise BrowserOsDiagnosticError("Le serveur MCP a refusé la requête de diagnostic.")
+    result = message.get("result")
+    if not isinstance(result, dict):
+        raise BrowserOsDiagnosticError("La réponse MCP n'a pas le format attendu.")
+    return result
+
+
+def _probe_mcp_tools(endpoint: SplitResult) -> set[str]:
+    host = endpoint.hostname
+    if not host:
+        raise BrowserOsDiagnosticError("L'hôte de l'endpoint MCP est absent.")
+    port = endpoint.port or 80
+    try:
+        addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        raise BrowserOsDiagnosticError("L'hôte de l'endpoint MCP local est injoignable.") from None
+    if not addresses or any(
+        not ipaddress.ip_address(address[4][0].split("%", 1)[0]).is_loopback
+        for address in addresses
+    ):
+        raise BrowserOsDiagnosticError("Le diagnostic ne contacte que l'endpoint HTTP local de BrowserOS.")
+    target = endpoint.path + (f"?{endpoint.query}" if endpoint.query else "")
+    connection = http.client.HTTPConnection(host, port, timeout=3)
+    session_id: str | None = None
+    protocol = MCP_PROTOCOL_VERSION
+    try:
+        status, headers, messages = _mcp_request(
+            connection,
+            target,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": protocol,
+                    "capabilities": {},
+                    "clientInfo": {"name": "ecotonomica-browseros-diagnostic", "version": "1.0"},
+                },
+            },
+            protocol,
+        )
+        session_id = headers.get("mcp-session-id")
+        if status != 200:
+            raise BrowserOsDiagnosticError(f"Initialisation MCP refusée (HTTP {status}).")
+        initialized = _rpc_result(messages, 1)
+        negotiated = initialized.get("protocolVersion")
+        if isinstance(negotiated, str) and negotiated:
+            protocol = negotiated
+        notify_status, _, _ = _mcp_request(
+            connection,
+            target,
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            protocol,
+            session_id,
+        )
+        if notify_status not in {200, 202, 204}:
+            raise BrowserOsDiagnosticError(f"Initialisation MCP incomplète (HTTP {notify_status}).")
+        status, _, messages = _mcp_request(
+            connection,
+            target,
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+            protocol,
+            session_id,
+        )
+        if status != 200:
+            raise BrowserOsDiagnosticError(f"Inventaire des outils refusé (HTTP {status}).")
+        result = _rpc_result(messages, 2)
+        tools = result.get("tools")
+        if not isinstance(tools, list):
+            raise BrowserOsDiagnosticError("L'inventaire MCP ne contient pas de liste d'outils.")
+        return {
+            item["name"]
+            for item in tools
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        }
+    except (OSError, TimeoutError, http.client.HTTPException):
+        raise BrowserOsDiagnosticError("L'endpoint MCP local ne répond pas correctement.") from None
+    finally:
+        if session_id:
+            try:
+                delete_headers = {"Mcp-Session-Id": session_id, "MCP-Protocol-Version": protocol}
+                connection.request("DELETE", target, headers=delete_headers)
+                cleanup = connection.getresponse()
+                cleanup.read(4096)
+            except (OSError, TimeoutError, http.client.HTTPException):
+                pass
+        connection.close()
+
+
+def diagnose_browseros() -> int:
+    """Check the local app, Codex registration, and BrowserOS MCP tool catalog."""
+    version = _codex_cli_version()
+    if version:
+        print(f"Codex CLI: {version}")
+    app = find_browseros_neo()
+    pid = find_running_pid(app) if app else None
+    print("BrowserOS Neo process: " + (f"RUNNING (PID {pid})" if pid else "NOT DETECTED"))
+
+    entry, entry_error = _read_codex_mcp_entry()
+    if entry_error:
+        print("Codex MCP entry: NOT READY (" + entry_error + ")")
+        print("BrowserOS active-session tools: NOT CHECKED by this local CLI.")
+        return 1
+    assert entry is not None
+    auth_status = entry.get("auth_status")
+    print("Codex MCP entry: ENABLED (browseros-neo)")
+    if isinstance(auth_status, str) and auth_status.casefold() == "unsupported":
+        print("Codex auth status: unsupported; this describes auth capability, not endpoint health.")
+
+    endpoint, endpoint_error = _local_http_url(entry)
+    if endpoint_error:
+        print("Local MCP endpoint: NOT PROBED (" + endpoint_error + ")")
+        print("BrowserOS active-session tools: NOT CHECKED by this local CLI.")
+        return 1
+    assert endpoint is not None
+    try:
+        names = _probe_mcp_tools(endpoint)
+    except BrowserOsDiagnosticError as exc:
+        print("BrowserOS MCP handshake: FAILED (" + str(exc) + ")")
+        print("BrowserOS active-session tools: NOT CHECKED by this local CLI.")
+        return 1
+
+    available = len(REQUIRED_BROWSEROS_TOOLS & names)
+    print(f"BrowserOS MCP handshake: READY ({len(names)} tools; required {available}/{len(REQUIRED_BROWSEROS_TOOLS)})")
+    missing = sorted(REQUIRED_BROWSEROS_TOOLS - names)
+    if missing:
+        print("Required tools missing from server catalog: " + ", ".join(missing))
+    print("BrowserOS active-session tools: NOT CHECKED by this local CLI.")
+    print(
+        "A healthy server catalog does not prove that this Codex thread loaded those tools. "
+        "Check the thread's tool inventory; if absent, restart Codex and open a fresh local thread."
+    )
+    return 0 if pid and available == len(REQUIRED_BROWSEROS_TOOLS) else 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Détecte ou lance BrowserOS Neo sans ouvrir de page de test."
     )
-    parser.add_argument("action", choices=("status", "ensure-running"))
+    parser.add_argument("action", choices=("status", "ensure-running", "diagnose"))
     parser.add_argument("--timeout", type=float, default=15.0, help="Délai de détection après lancement.")
     args = parser.parse_args()
+
+    if args.action == "diagnose":
+        return diagnose_browseros()
 
     app = find_browseros_neo()
     if not app:
