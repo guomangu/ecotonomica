@@ -4,6 +4,7 @@ import json
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 from urllib.parse import urlsplit
 
 from tools import browseros_neo
@@ -119,6 +120,53 @@ class BrowserOsDiagnosticTests(unittest.TestCase):
             thread.join(timeout=2)
 
         self.assertEqual(names, set(expected))
+
+    def test_wait_retries_cold_start_until_required_tools_are_ready(self) -> None:
+        expected = set(browseros_neo.REQUIRED_BROWSEROS_TOOLS)
+        endpoint = urlsplit("http://127.0.0.1:9010/mcp")
+        with (
+            mock.patch.object(browseros_neo, "_read_codex_mcp_entry", return_value=(self.entry, None)),
+            mock.patch.object(browseros_neo, "_local_http_url", return_value=(endpoint, None)),
+            mock.patch.object(
+                browseros_neo,
+                "_probe_mcp_tools",
+                side_effect=[browseros_neo.BrowserOsDiagnosticError("not ready"), expected],
+            ) as probe,
+            mock.patch.object(browseros_neo.time, "sleep"),
+        ):
+            names, error = browseros_neo._wait_for_browseros_mcp(1)
+
+        self.assertIsNone(error)
+        self.assertEqual(names, expected)
+        self.assertEqual(probe.call_count, 2)
+
+    def test_wait_times_out_when_endpoint_never_starts(self) -> None:
+        endpoint = urlsplit("http://127.0.0.1:9010/mcp")
+        with (
+            mock.patch.object(browseros_neo, "_read_codex_mcp_entry", return_value=(self.entry, None)),
+            mock.patch.object(browseros_neo, "_local_http_url", return_value=(endpoint, None)),
+            mock.patch.object(
+                browseros_neo,
+                "_probe_mcp_tools",
+                side_effect=browseros_neo.BrowserOsDiagnosticError("endpoint unavailable"),
+            ),
+        ):
+            names, error = browseros_neo._wait_for_browseros_mcp(0)
+
+        self.assertIsNone(names)
+        self.assertEqual(error, "endpoint unavailable")
+
+    def test_wait_rejects_a_catalog_missing_required_tools(self) -> None:
+        endpoint = urlsplit("http://127.0.0.1:9010/mcp")
+        with (
+            mock.patch.object(browseros_neo, "_read_codex_mcp_entry", return_value=(self.entry, None)),
+            mock.patch.object(browseros_neo, "_local_http_url", return_value=(endpoint, None)),
+            mock.patch.object(browseros_neo, "_probe_mcp_tools", return_value={"tabs"}),
+        ):
+            names, error = browseros_neo._wait_for_browseros_mcp(0)
+
+        self.assertIsNone(names)
+        self.assertIn("Outils BrowserOS requis absents", error)
 
 
 if __name__ == "__main__":

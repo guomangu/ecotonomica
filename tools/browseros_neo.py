@@ -499,6 +499,35 @@ def _probe_mcp_tools(endpoint: SplitResult) -> set[str]:
         connection.close()
 
 
+def _wait_for_browseros_mcp(timeout_seconds: float) -> tuple[set[str] | None, str | None]:
+    """Wait until BrowserOS completes MCP initialization and exposes required tools."""
+    entry, entry_error = _read_codex_mcp_entry()
+    if entry_error:
+        return None, entry_error
+    assert entry is not None
+    endpoint, endpoint_error = _local_http_url(entry)
+    if endpoint_error:
+        return None, endpoint_error
+    assert endpoint is not None
+
+    deadline = time.monotonic() + max(0.0, timeout_seconds)
+    last_error = "Le serveur MCP BrowserOS n'est pas encore prêt."
+    while True:
+        try:
+            names = _probe_mcp_tools(endpoint)
+            missing = REQUIRED_BROWSEROS_TOOLS - names
+            if not missing:
+                return names, None
+            last_error = "Outils BrowserOS requis absents du catalogue : " + ", ".join(sorted(missing))
+        except BrowserOsDiagnosticError as exc:
+            last_error = str(exc)
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None, last_error
+        time.sleep(min(0.5, remaining))
+
+
 def diagnose_browseros() -> int:
     """Check the local app, Codex registration, and BrowserOS MCP tool catalog."""
     version = _codex_cli_version()
@@ -550,7 +579,12 @@ def main() -> int:
         description="Détecte ou lance BrowserOS Neo sans ouvrir de page de test."
     )
     parser.add_argument("action", choices=("status", "ensure-running", "diagnose"))
-    parser.add_argument("--timeout", type=float, default=15.0, help="Délai de détection après lancement.")
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=15.0,
+        help="Délai maximum par étape : lancement du processus puis disponibilité du serveur MCP.",
+    )
     args = parser.parse_args()
 
     if args.action == "diagnose":
@@ -567,16 +601,28 @@ def main() -> int:
     pid = find_running_pid(app)
     if pid:
         print(f"BrowserOS Neo déjà ouvert (PID {pid}); réutilise cette instance et ses onglets.")
-        return 0
+        if args.action == "status":
+            return 0
     if args.action == "status":
         print(f"BrowserOS Neo installé ({app.path}), mais aucun processus actif n'a été détecté.")
         return 1
 
-    pid, error = _launch(app, max(0.0, args.timeout))
+    if not pid:
+        pid, error = _launch(app, max(0.0, args.timeout))
+        if error or not pid:
+            print(error or "BrowserOS Neo ne s'est pas lancé.", file=sys.stderr)
+            return 4
+        print(f"BrowserOS Neo lancé (PID {pid}); le lanceur n'a transmis aucune URL de test.")
+
+    names, error = _wait_for_browseros_mcp(max(0.0, args.timeout))
     if error:
-        print(error, file=sys.stderr)
-        return 4
-    print(f"BrowserOS Neo lancé (PID {pid}); le lanceur n'a transmis aucune URL de test.")
+        print(f"BrowserOS Neo est ouvert (PID {pid}), mais son MCP n'est pas prêt : {error}", file=sys.stderr)
+        return 5
+    assert names is not None
+    print(
+        f"BrowserOS MCP prêt ({len(names)} outils; "
+        f"{len(REQUIRED_BROWSEROS_TOOLS & names)}/{len(REQUIRED_BROWSEROS_TOOLS)} requis)."
+    )
     return 0
 
 
