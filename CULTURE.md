@@ -8,16 +8,16 @@ Quand un projet n'a plus d'objectif ouvert dans ROADMAP.md, poursuivre son déve
 
 ## Cycle d'amélioration
 
-1. **Auditer le projet** : examiner ses forces, ses défauts, sa dette technique, sa robustesse, ses performances, sa documentation et les frictions d'usage.
+1. **Lire puis auditer le projet** : consulter ses instructions, son cahier des charges, sa roadmap, sa mémoire locale et son code. Examiner ses forces, ses défauts, sa dette technique, sa robustesse, ses performances, sa documentation et les frictions d'usage. Vérifier les demandes récentes de l’utilisateur.
 2. **Comparer avec discernement** : lire d'abord BENCHMARKS.md s'il existe, puis les dépôts configurés dans .env. Si aucune source n'est configurée, utiliser la recherche disponible et indiquer les limites de vérification.
-3. **Vérifier les sources** : examiner la licence et les conditions d'utilisation. S'inspirer des concepts et des pratiques; ne pas recopier le code d'un autre projet.
+3. **Vérifier les sources** : consulter la documentation officielle correspondant à la version utilisée et les sources primaires récentes. Noter la date, le lien et les limites de vérification. Examiner la licence et les conditions d'utilisation. S'inspirer des concepts et des pratiques; ne pas recopier le code d'un autre projet.
 4. **Évaluer chaque idée** sur une échelle de 1 à 10 :
    - I : impact réel pour les utilisateurs;
    - A : alignement avec l'identité et les objectifs du projet;
    - E : effort et coût d'entretien.
    Calculer S = (I × A) / E. Écarter toute idée avec A < 5; prioriser les scores élevés.
 5. **Éviter le superflu** : ne pas ajouter de dépendance, de fonctionnalité ou de complexité sans besoin concret. Adapter l'idée aux conventions du projet et chercher une solution plus simple et mieux intégrée.
-6. **Créer un petit backlog** : documenter dans ROADMAP.md les prochaines améliorations justifiées, avec leur raison et leur priorité. Traiter un objectif à la fois, puis vérifier le résultat avant de le déclarer terminé.
+6. **Créer un petit backlog et intégrer** : documenter dans ROADMAP.md les prochaines améliorations justifiées, avec leur raison et leur priorité. Traiter un objectif à la fois. Intégrer le changement aux parcours existants, vérifier la branche principale, les tests et la construction pertinents, puis documenter les preuves et limites avant de déclarer le cycle terminé.
 7. **Recommencer** après chaque backlog achevé. Si l'audit ne révèle aucune amélioration utile, noter ce constat, ne rien inventer et attendre la prochaine réévaluation du cycle.
 
 ## Résultat attendu
