@@ -54,6 +54,16 @@ python3 tools/browseros_neo.py ensure-running
 
 La revue doit cibler localhost ou staging avec des données et comptes de test. Ne laisse pas l'agent modifier un compte ou un site de production.
 
+## Contexte et mémoire des projets
+
+À chaque initialisation, le framework crée `workspace/<projet>/Mémoire.md` si le fichier manque. Il conserve une seule mémoire dans le checkout principal et la fait ignorer par Git. Les quatre worktrees lisent ce fichier depuis le checkout principal. Une nouvelle copie Git possède sa propre mémoire locale. L’exclusion locale se trouve dans le répertoire Git commun, sous `info/exclude`. Les nouveaux dépôts incluent aussi la règle dans `.gitignore`.
+
+Le coordinateur y résume les demandes utiles, les décisions, les preuves récentes et les points ouverts. Il indique la date et l’origine des notes. Les agents lisent aussi les instructions applicables, le README, le cahier des charges, la roadmap et le code pertinent avant d’agir. Le fichier ne contient pas automatiquement l’historique des conversations. Les agents mettent à jour les éléments qu’ils ont effectivement reçus. N’y inscris pas de secrets, de clés ou de données personnelles inutiles.
+
+Pour une technologie ou une pratique qui peut évoluer, les agents vérifient les sources primaires sur Internet lorsque la recherche est disponible. La culture de développement et la méthode de sélection des améliorations figurent dans [CULTURE.md](CULTURE.md). Chaque cycle intègre les changements au projet existant, vérifie les parcours concernés et documente les résultats et les limites.
+
+Les conventions suivent les [instructions Codex](https://learn.chatgpt.com/docs/agent-configuration/agents-md), le [guide des cycles de développement](https://developers.openai.com/cookbook/examples/codex/iterating-development-workflows-with-codex) et les [règles d’exclusion Git](https://git-scm.com/docs/gitignore). La mémoire reste locale et doit être sauvegardée séparément si nécessaire.
+
 ## Créer un projet
 
 Pour un dépôt existant :

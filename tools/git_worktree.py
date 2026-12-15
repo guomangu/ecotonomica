@@ -7,12 +7,16 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from tools.project_memory import ensure_project_memory
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 WORKSPACE_DIR = BASE_DIR / "workspace"
 WORKTREES_BASE_DIR = WORKSPACE_DIR / ".worktrees"
 WORKER_NAMES = ["worker_frontend", "worker_backend", "worker_db", "worker_tests"]
 PROJECT_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$")
 BOOTSTRAP_IGNORE_RULES = (
+    "/Mémoire.md",
+    "/Memoire.md",
     ".env",
     ".env.*",
     "!.env.example",
@@ -90,6 +94,8 @@ def _ensure_gitignore(project_dir: Path) -> None:
 def _is_bootstrap_ignored_path(path: str) -> bool:
     candidate = Path(path)
     basename = candidate.name
+    if path in {"Mémoire.md", "Memoire.md"}:
+        return True
     if basename == ".env" or (basename.startswith(".env.") and basename != ".env.example"):
         return True
     if basename.endswith((".key", ".pem", ".p12", ".pfx", ".seed", ".pyc", ".pyo", ".pyd", ".log")):
@@ -221,6 +227,9 @@ def _setup_project_worktrees_unlocked(project_name: str) -> tuple[Path, dict[str
 
     if not (project_dir / ".git").exists():
         _must_git(["init", "-b", "main"], project_dir)
+
+    # Keep one local memory in the main checkout, never one per worker.
+    ensure_project_memory(project_dir)
 
     code, _, _ = run_git(["rev-parse", "--verify", "HEAD"], project_dir)
     if code == 0:
