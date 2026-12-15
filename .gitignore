@@ -12,3 +12,6 @@ state/*.log.*
 workspace/.worktrees/
 /workspace/*
 !/workspace/.gitkeep
+
+# Local production backups can contain private user data.
+/state/backups/
