@@ -116,6 +116,34 @@ class SystemdEnvironmentTests(unittest.TestCase):
 
 
 class BlockedObjectiveTests(unittest.TestCase):
+    def test_roadmap_and_status_keep_history_out_of_the_active_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = root / "state"
+            with (
+                patch.object(swarm_mcp, "STATE_DIR", state),
+                patch.object(swarm_mcp, "DB_PATH", state / "swarm.db"),
+                patch.object(swarm_mcp, "WORKSPACE_DIR", root / "workspace"),
+                patch.object(swarm_mcp, "unit_properties", return_value=None),
+            ):
+                swarm_mcp.update_roadmap_checkpoint("example", "Old cycle", "DONE", "Old proof.")
+                swarm_mcp.update_roadmap_checkpoint("example", "Replaced goal", "SUPERSEDED", "Replaced by current priorities.")
+                swarm_mcp.update_roadmap_checkpoint("example", "Current work", "IN_PROGRESS", "Current scope.")
+                state.mkdir(parents=True, exist_ok=True)
+                (state / "example.log").write_text("Ancien événement CLI\n", encoding="utf-8")
+                roadmap = (root / "workspace" / "example" / "ROADMAP.md").read_text(encoding="utf-8")
+                report = swarm_mcp.get_swarm_status("example")
+
+        self.assertIn("Current work", roadmap)
+        self.assertNotIn("Old cycle", roadmap)
+        self.assertNotIn("Replaced goal", roadmap)
+        self.assertIn("uniquement les objectifs ouverts", roadmap)
+        self.assertIn("Historique compact : 1 terminés, 1 remplacés ou différés", report)
+        self.assertIn("Current work", report)
+        self.assertNotIn("Old cycle", report)
+        self.assertNotIn("Replaced goal", report)
+        self.assertNotIn("Ancien événement CLI", report)
+
     def test_blocked_status_requires_a_resume_condition_and_uses_distinct_checkbox(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -133,6 +161,24 @@ class BlockedObjectiveTests(unittest.TestCase):
 
         self.assertIn("- [-] **Waiting** (`BLOCKED`", roadmap)
         self.assertIn("Reprendre quand le compte de test sera prêt.", roadmap)
+
+    def test_superseded_status_requires_reason_and_is_not_an_active_objective(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with (
+                patch.object(swarm_mcp, "STATE_DIR", root / "state"),
+                patch.object(swarm_mcp, "DB_PATH", root / "state" / "swarm.db"),
+                patch.object(swarm_mcp, "WORKSPACE_DIR", root / "workspace"),
+            ):
+                with self.assertRaisesRegex(ValueError, "SUPERSEDED"):
+                    swarm_mcp.update_roadmap_checkpoint("example", "Old work", "SUPERSEDED")
+                swarm_mcp.update_roadmap_checkpoint(
+                    "example", "Old work", "SUPERSEDED", "Remplacé par la priorité actuelle."
+                )
+                roadmap = (root / "workspace" / "example" / "ROADMAP.md").read_text(encoding="utf-8")
+
+        self.assertIn("Aucun objectif ouvert", roadmap)
+        self.assertNotIn("Old work", roadmap)
 
     def test_database_migrates_existing_run_history(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
