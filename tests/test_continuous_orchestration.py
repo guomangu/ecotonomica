@@ -129,6 +129,8 @@ class BlockedObjectiveTests(unittest.TestCase):
                 swarm_mcp.update_roadmap_checkpoint("example", "Old cycle", "DONE", "Old proof.")
                 swarm_mcp.update_roadmap_checkpoint("example", "Replaced goal", "SUPERSEDED", "Replaced by current priorities.")
                 swarm_mcp.update_roadmap_checkpoint("example", "Current work", "IN_PROGRESS", "Current scope.")
+                state.mkdir(parents=True, exist_ok=True)
+                (state / "example.log").write_text("Ancien événement CLI\n", encoding="utf-8")
                 roadmap = (root / "workspace" / "example" / "ROADMAP.md").read_text(encoding="utf-8")
                 report = swarm_mcp.get_swarm_status("example")
 
@@ -140,6 +142,7 @@ class BlockedObjectiveTests(unittest.TestCase):
         self.assertIn("Current work", report)
         self.assertNotIn("Old cycle", report)
         self.assertNotIn("Replaced goal", report)
+        self.assertNotIn("Ancien événement CLI", report)
 
     def test_blocked_status_requires_a_resume_condition_and_uses_distinct_checkbox(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

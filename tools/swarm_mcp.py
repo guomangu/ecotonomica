@@ -271,7 +271,7 @@ def update_roadmap_checkpoint(
 
 @mcp.tool()
 def get_swarm_status(project_name: str) -> str:
-    """Show open milestones, completion count, runner status, and recent logs."""
+    """Show open milestones, compact history counts, and runner status."""
     validate_project_name(project_name)
     rows = _project_status_rows(project_name)
     conn = _get_db()
@@ -400,26 +400,6 @@ def get_swarm_status(project_name: str) -> str:
         suffix = f" — {summary}" if summary else ""
         lines.append(f"  - [{status}] {title} ({updated_at}){suffix}")
 
-    conn = _get_db()
-    try:
-        agents = conn.execute(
-            "SELECT agent_name, status, cycle FROM agent_activity WHERE project_name = ? "
-            "ORDER BY updated_at DESC LIMIT 12",
-            (project_name,),
-        ).fetchall()
-    finally:
-        conn.close()
-    lines.append("\nAgents observés dans les événements CLI :")
-    if agents:
-        for agent_name, status, cycle in agents:
-            lines.append(f"  - {agent_name} — {status}, cycle {cycle}")
-    else:
-        lines.append("  Aucun événement d’agent enregistré pour le moment.")
-
-    log_file = STATE_DIR / f"{project_name}.log"
-    if log_file.exists():
-        tail = log_file.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]
-        lines.extend(["\nJournal récent :", *[f"  {line}" for line in tail]])
     return "\n".join(lines)
 
 
