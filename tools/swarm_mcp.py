@@ -47,7 +47,7 @@ from tools.daemon_service import (  # noqa: E402
 
 STATE_DIR = BASE_DIR / "state"
 DB_PATH = STATE_DIR / "swarm.db"
-VALID_STATUSES = {"PENDING", "IN_PROGRESS", "BLOCKED", "DONE", "FAILED"}
+VALID_STATUSES = {"PENDING", "IN_PROGRESS", "BLOCKED", "DONE", "FAILED", "SUPERSEDED"}
 mcp = FastMCP("swarm_tools")
 
 
@@ -164,7 +164,8 @@ def _project_status_rows(project_name: str) -> list[tuple[str, str, str | None, 
     try:
         return conn.execute(
             "SELECT milestone_title, status, summary, updated_at "
-            "FROM milestones WHERE project_name = ? ORDER BY id ASC",
+            "FROM milestones WHERE project_name = ? "
+            "AND status IN ('PENDING', 'IN_PROGRESS', 'BLOCKED', 'FAILED') ORDER BY id ASC",
             (project_name,),
         ).fetchall()
     finally:
@@ -214,7 +215,7 @@ def update_roadmap_checkpoint(
     status: str,
     summary: str = "",
 ) -> str:
-    """Persist a milestone state in SQLite and regenerate the project's ROADMAP.md."""
+    """Persist a milestone and regenerate ROADMAP.md from open work only."""
     validate_project_name(project_name)
     title = milestone_title.strip()
     normalized_status = status.strip().upper()
@@ -222,8 +223,8 @@ def update_roadmap_checkpoint(
         raise ValueError("Le titre du jalon doit contenir de 1 à 200 caractères.")
     if normalized_status not in VALID_STATUSES:
         raise ValueError(f"Statut invalide. Valeurs permises : {', '.join(sorted(VALID_STATUSES))}.")
-    if normalized_status == "BLOCKED" and not summary.strip():
-        raise ValueError("Un jalon BLOCKED doit préciser le blocage et sa condition de reprise dans le résumé.")
+    if normalized_status in {"BLOCKED", "SUPERSEDED"} and not summary.strip():
+        raise ValueError("Un jalon BLOCKED ou SUPERSEDED doit préciser la cause et la condition de reprise dans le résumé.")
 
     now = datetime.now().astimezone().isoformat(timespec="seconds")
     conn = _get_db()
@@ -242,7 +243,8 @@ def update_roadmap_checkpoint(
         conn.commit()
         rows = conn.execute(
             "SELECT milestone_title, status, summary, updated_at FROM milestones "
-            "WHERE project_name = ? ORDER BY id ASC",
+            "WHERE project_name = ? "
+            "AND status IN ('PENDING', 'IN_PROGRESS', 'BLOCKED', 'FAILED') ORDER BY id ASC",
             (project_name,),
         ).fetchall()
     finally:
@@ -250,9 +252,16 @@ def update_roadmap_checkpoint(
 
     project_dir = WORKSPACE_DIR / project_name
     project_dir.mkdir(parents=True, exist_ok=True)
-    roadmap = [f"# Roadmap Autonome — {project_name}\n", f"_Dernière mise à jour : {now}_\n"]
+    roadmap = [
+        f"# Roadmap — {project_name}\n",
+        f"_Dernière mise à jour : {now}_\n",
+        "Cette page contient uniquement les objectifs ouverts. L'historique détaillé se consulte dans Git.",
+        "",
+    ]
+    if not rows:
+        roadmap.append("Aucun objectif ouvert. Au prochain cycle, auditer le projet selon `CULTURE.md`.")
     for row_title, row_status, row_summary, updated_at in rows:
-        checkbox = {"DONE": "x", "BLOCKED": "-"}.get(row_status, " ")
+        checkbox = "-" if row_status == "BLOCKED" else " "
         roadmap.append(f"- [{checkbox}] **{row_title}** (`{row_status}` — {updated_at})")
         if row_summary:
             roadmap.append(f"  - {row_summary}")
@@ -262,7 +271,7 @@ def update_roadmap_checkpoint(
 
 @mcp.tool()
 def get_swarm_status(project_name: str) -> str:
-    """Show saved milestones, autonomous-runner status, and recent runner logs."""
+    """Show open milestones, completion count, runner status, and recent logs."""
     validate_project_name(project_name)
     rows = _project_status_rows(project_name)
     conn = _get_db()
@@ -273,6 +282,14 @@ def get_swarm_status(project_name: str) -> str:
             "FROM daemon_runs WHERE project_name = ? ORDER BY started_at DESC LIMIT 1",
             (project_name,),
         ).fetchone()
+        completed_count = conn.execute(
+            "SELECT COUNT(*) FROM milestones WHERE project_name = ? AND status = 'DONE'",
+            (project_name,),
+        ).fetchone()[0]
+        superseded_count = conn.execute(
+            "SELECT COUNT(*) FROM milestones WHERE project_name = ? AND status = 'SUPERSEDED'",
+            (project_name,),
+        ).fetchone()[0]
     finally:
         conn.close()
     pid_file = STATE_DIR / f"{project_name}.pid"
@@ -371,9 +388,14 @@ def get_swarm_status(project_name: str) -> str:
         elif unit_state == "masked":
             daemon_status += "; unité systemd masquée"
 
-    lines = [f"=== SWARM {project_name} ===", f"Démon : {daemon_status}", "\nJalons :"]
+    lines = [
+        f"=== SWARM {project_name} ===",
+        f"Démon : {daemon_status}",
+        f"Historique compact : {completed_count} terminés, {superseded_count} remplacés ou différés",
+        "\nJalons ouverts :",
+    ]
     if not rows:
-        lines.append("  Aucun jalon enregistré.")
+        lines.append("  Aucun jalon actionnable.")
     for title, status, summary, updated_at in rows:
         suffix = f" — {summary}" if summary else ""
         lines.append(f"  - [{status}] {title} ({updated_at}){suffix}")

@@ -60,6 +60,8 @@ La revue doit cibler localhost ou staging avec des données et comptes de test. 
 
 Le coordinateur y résume les demandes utiles, les décisions, les preuves récentes et les points ouverts. Il indique la date et l’origine des notes. Les agents lisent aussi les instructions applicables, le README, le cahier des charges, la roadmap et le code pertinent avant d’agir. Le fichier ne contient pas automatiquement l’historique des conversations. Les agents mettent à jour les éléments qu’ils ont effectivement reçus. N’y inscris pas de secrets, de clés ou de données personnelles inutiles.
 
+`Mémoire.md` est un résumé vivant à restructurer à chaque nouvelle demande, changement de priorité ou preuve importante. Supprime les éléments périmés et garde seulement le contexte nécessaire pour reprendre le travail. `ROADMAP.md` montre les tâches ouvertes et leurs blocages; les jalons terminés ou remplacés en sortent. Les versions et changements historiques appartiennent à Git et à GitHub, consultés au besoin avec `git log` ou l’historique du fichier. N’entasse pas les étapes terminées dans la mémoire ou la roadmap, et n’ajoute pas de rapport de cycle sans nécessité de QA ou de reprise.
+
 Pour une technologie ou une pratique qui peut évoluer, les agents vérifient les sources primaires sur Internet lorsque la recherche est disponible. La culture de développement et la méthode de sélection des améliorations figurent dans [CULTURE.md](CULTURE.md). Chaque cycle intègre les changements au projet existant, vérifie les parcours concernés et documente les résultats et les limites.
 
 Les conventions suivent les [instructions Codex](https://learn.chatgpt.com/docs/agent-configuration/agents-md), le [guide des cycles de développement](https://developers.openai.com/cookbook/examples/codex/iterating-development-workflows-with-codex) et les [règles d’exclusion Git](https://git-scm.com/docs/gitignore). La mémoire reste locale et doit être sauvegardée séparément si nécessaire.
@@ -85,7 +87,7 @@ Complète ensuite `workspace/mon-projet/CAHIER_DES_CHARGES.md`. Dans l'applicati
 
 Chaque projet utilise son propre dépôt Git. Pour un dépôt existant, conserve son remote; pour un nouveau dépôt, configure-en un avec `git -C workspace/mon-projet remote add origin <url>`. Après intégration QA, pousse la branche principale active vers le remote configuré, par exemple `git -C workspace/mon-projet push origin main` si elle s'appelle `main`.
 
-Quand la roadmap n'a plus d'objectif ouvert, le démon consulte `CULTURE.md`, audite le projet, établit un benchmark, priorise les écarts utiles et alimente la roadmap. Le suivi des jalons et exécutions se trouve dans `state/swarm.db`; les journaux sont dans `state/<projet>.log`.
+Quand la roadmap n'a plus d'objectif ouvert, le démon consulte `CULTURE.md`, audite le projet, établit un benchmark, priorise les écarts utiles et alimente la roadmap. Le suivi persistant des jalons et exécutions se trouve dans `state/swarm.db`; les journaux récents sont dans `state/<projet>.log`. Les outils de suivi n'affichent que les jalons ouverts et un résumé compact des jalons terminés ou remplacés, afin que la roadmap reste exploitable.
 
 ## Compatibilité des projets
 
