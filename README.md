@@ -64,6 +64,10 @@ Le coordinateur y résume les demandes utiles, les décisions, les preuves réce
 
 Pour une technologie ou une pratique qui peut évoluer, les agents vérifient les sources primaires sur Internet lorsque la recherche est disponible. La culture de développement et la méthode de sélection des améliorations figurent dans [CULTURE.md](CULTURE.md). Chaque cycle intègre les changements au projet existant, vérifie les parcours concernés et documente les résultats et les limites.
 
+## Documentation locale dans `workspace/`
+
+Chaque projet géré et chaque dossier source maintenu possède un `README.md` bref qui explique son rôle et son workflow local. La précision augmente avec la profondeur : les sous-dossiers décrivent leurs propres fichiers et limites sans recopier la documentation du projet parent. Lorsqu’un changement touche un projet, audite toute sa hiérarchie documentaire et restructure les pages concernées pour retirer les informations périmées, redondantes ou trop générales. Voir le [guide de structure et de maintenance](docs/workspace-structure.md).
+
 Les conventions suivent les [instructions Codex](https://learn.chatgpt.com/docs/agent-configuration/agents-md), le [guide des cycles de développement](https://developers.openai.com/cookbook/examples/codex/iterating-development-workflows-with-codex) et les [règles d’exclusion Git](https://git-scm.com/docs/gitignore). La mémoire reste locale et doit être sauvegardée séparément si nécessaire.
 
 ## Créer un projet
@@ -85,6 +89,8 @@ Cette commande crée le dossier et un cahier des charges modèle. `init_project.
 
 Complète ensuite `workspace/mon-projet/CAHIER_DES_CHARGES.md`. Dans l'application, garde ouverte la racine du portable, puis crée un fil local nommé par exemple `mon-projet — Développement et suivi`. Demande dans ce fil d'initialiser et de développer `mon-projet`; ce même fil reste pilotable et expose ses propres sous-agents. Pour suivre un autre dépôt, bascule vers son fil dédié sous la même racine du portable. N'ouvre pas le dépôt cible comme racine Codex indépendante si tu veux charger automatiquement le workflow du framework. La racine du portable doit être approuvée afin que ses consignes, agents et outils MCP soient chargés.
 
+À l’initialisation, complète le README du projet et ajoute un README concis à chaque dossier source maintenu. Les dossiers créés par un outil, les worktrees, dépendances, caches, artefacts de build et données d’exécution sont décrits depuis leur dossier propriétaire plutôt que remplis de documentation locale.
+
 Chaque projet utilise son propre dépôt Git. Pour un dépôt existant, conserve son remote; pour un nouveau dépôt, configure-en un avec `git -C workspace/mon-projet remote add origin <url>`. Après intégration QA, pousse la branche principale active vers le remote configuré, par exemple `git -C workspace/mon-projet push origin main` si elle s'appelle `main`.
 
 Quand la roadmap n'a plus d'objectif ouvert, le démon consulte `CULTURE.md`, audite le projet, établit un benchmark, priorise les écarts utiles et alimente la roadmap. Le suivi persistant des jalons et exécutions se trouve dans `state/swarm.db`; les journaux récents sont dans `state/<projet>.log`. Les outils de suivi n'affichent que les jalons ouverts et un résumé compact des jalons terminés ou remplacés, afin que la roadmap reste exploitable.
@@ -93,7 +99,7 @@ Quand la roadmap n'a plus d'objectif ouvert, le démon consulte `CULTURE.md`, au
 
 Les worktrees Git ne dépendent pas du langage ou du framework du projet. Chaque projet doit être directement dans `workspace/`, avoir un checkout principal propre et conserver des remotes capables de fournir les commits épinglés de ses sous-modules. Les builds et tests utilisent les outils déclarés par le projet; le portable n'installe pas automatiquement les toolchains propres à chaque dépôt. Un dépôt principal modifié localement est refusé pour éviter de créer des agents sur une base ambiguë.
 
-Le dépôt Git du portable ignore tout le contenu de `workspace/` sauf `workspace/.gitkeep`. Les projets, fichiers et worktrees restent ainsi séparés du code et de la configuration du framework.
+Le dépôt Git du portable ignore les dépôts de projet placés dans `workspace/`; seul l’index [`workspace/README.md`](workspace/README.md) et le marqueur `.gitkeep` sont suivis ici. Les projets conservent leur propre dépôt Git, leurs fichiers et leurs worktrees, séparés du code et de la configuration du framework.
 
 ## Compatibilité Linux
 

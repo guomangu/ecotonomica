@@ -57,6 +57,7 @@ fi
 "$SCRIPT_DIR/.venv/bin/python" -c 'import sys; from tools.git_worktree import setup_project_worktrees; setup_project_worktrees(sys.argv[1])' "$PROJECT_NAME"
 
 echo "Projet '$PROJECT_NAME' prêt dans : $TARGET_DIR"
+echo "Documente chaque dossier source maintenu avec un README.md local; vois workspace/README.md et docs/workspace-structure.md."
 if [[ -f "$TARGET_DIR/CAHIER_DES_CHARGES.md" ]]; then
   echo "1. Édite $TARGET_DIR/CAHIER_DES_CHARGES.md"
 else

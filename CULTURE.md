@@ -28,6 +28,12 @@ Si aucune source actuelle et pertinente n'est disponible, le signaler explicitem
 6. **Créer un petit backlog et intégrer** : documenter dans ROADMAP.md les prochaines améliorations justifiées, avec leur raison et leur priorité. Traiter un objectif à la fois. Intégrer le changement aux parcours existants, vérifier la branche principale, les tests et la construction pertinents, puis documenter les preuves et limites avant de déclarer le cycle terminé.
 7. **Recommencer** après chaque backlog achevé. Si l'audit ne révèle aucune amélioration utile, noter ce constat, ne rien inventer et attendre la prochaine réévaluation du cycle.
 
+## Documentation de contexte par dossier
+
+Sous `workspace/`, chaque dossier source maintenu dispose d’un README.md concis. Le README racine d’un projet explique son objectif et ses workflows communs; chaque niveau inférieur décrit plus précisément son propre périmètre, ses entrées/sorties, ses dépendances et ses validations. Les documents enfants complètent le parent sans le recopier. Les répertoires générés, les worktrees, dépendances, caches, builds, exports et données d’exécution sont exclus de cette règle; leur propriétaire documente leur génération et leur durée de vie.
+
+Tout changement dans un projet déclenche une revue de l’ensemble de sa documentation hiérarchique. Restructurer les pages touchées au lieu d’ajouter un journal, retirer les instructions périmées, garder les documents d’état séparés selon leur rôle et mettre à jour l’index parent après toute modification de structure. Inclure la revue documentaire dans les validations du cycle.
+
 ## Résultat attendu
 
 Le projet progresse par améliorations ciblées, vérifiables et compatibles avec son identité. Chaque décision importante explique le besoin observé, la source d'inspiration, le score, l'approche retenue et les validations effectuées.

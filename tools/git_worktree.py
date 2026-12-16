@@ -240,7 +240,16 @@ def _setup_project_worktrees_unlocked(project_name: str) -> tuple[Path, dict[str
         readme = project_dir / "README.md"
         if not readme.exists():
             readme.write_text(
-                f"# {project_name}\n\nProjet développé avec l'espace swarm portable.\n",
+                f"# {project_name}\n\n"
+                "## Objectif\n\n"
+                "Décris ici le besoin utilisateur, le périmètre et les limites du projet.\n\n"
+                "## Structure documentaire\n\n"
+                "Chaque dossier source maintenu possède un README.md concis sur son rôle et son workflow local. "
+                "La précision augmente avec la profondeur; évite de répéter le README parent. "
+                "Audite et restructure la documentation du projet à chaque changement. "
+                "Voir `workspace/README.md` dans le dépôt orchestrateur.\n\n"
+                "## Développement et validation\n\n"
+                "Ajoute les commandes de démarrage, build et validation propres au projet après les avoir vérifiées.\n",
                 encoding="utf-8",
             )
         _unstage_bootstrap_ignored_files(project_dir)
